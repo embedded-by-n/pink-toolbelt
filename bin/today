@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""today : one calm page. The next small thing in each part of life, if you want it. No deadlines shouted. By embedded-by-n.
+Reads grant-next, ndis-log, your gig calendar files and the newest open items. Changes nothing."""
+import os, glob, subprocess, datetime, re
+P, D, O = "\033[38;5;213m", "\033[2m", "\033[0m"; H = os.path.expanduser("~"); d = datetime.date.today()
+subprocess.run(["pinkbanner", "TODAY", d.strftime("%A %-d %B")])
+def run(*c):
+    try: return re.sub(r"\x1b\[[0-9;]*m", "", subprocess.run(c, capture_output=True, text=True, timeout=20).stdout)
+    except Exception: return ""
+print(f"{P}Grants{O}  (if you feel like it)")
+g = [l for l in run("grant-next", "1").splitlines() if l.strip()][1:4]; print("  " + "\n  ".join(g) if g else f"{D}  nothing close{O}")
+print(f"\n{P}NDIS{O}")
+n = [l for l in run("ndis-log").splitlines() if "YOU NEXT" in l][:2]; print("  " + "\n  ".join(n) if n else f"{D}  nothing waiting on you{O}")
+print(f"\n{P}Work{O}")
+gigs = sorted(f for f in glob.glob(H + "/Documents/embedded-private/gigs/*.ics") if os.path.basename(f)[:10] >= d.isoformat())[:2]
+print("  " + "\n  ".join(os.path.basename(f)[:-4].replace("_", "  ") for f in gigs) if gigs else f"{D}  no sessions planned{O}")
+print(f"\n{P}Newest on the list{O}")
+oi = H + "/GitHub/embedded-by-n/research-agents/open-items.md"
+items = re.findall(r"^- \*\*(\d+)\*\* \([^)]*\): (.{0,110})", open(oi).read(), re.M)[-3:] if os.path.exists(oi) else []
+for k, t in items: print(f"  {k}: {t}")
+print(f"\n{D}  Everything here is a choice, not a must. Type toolbelt for the tools.{O}")

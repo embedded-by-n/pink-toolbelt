@@ -1,0 +1,13 @@
+.TH RECEIPT-BOX 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
+.SH NAME
+receipt\-box \- files every receipt you drop in the inbox by date and kind, for tax, NDIS and home builds. By embedded\-by\-n.
+.SH DESCRIPTION
+.nf
+  Drop photos or PDFs in ~/Documents/embedded\-private/receipts/inbox/, then run receipt\-box. For each one, tap a letter.
+  It is MOVED (never deleted) to receipts/<year>/<kind>/<date>_<amount>_<what>.<ext>, and a line goes in receipts/log.csv.
+  receipt\-box list   totals by year and kind. Laptop only: this folder is never in a git repo.
+.fi
+.SH SEE ALSO
+.BR toolbelt (1)
+.SH AUTHOR
+embedded\-by\-n

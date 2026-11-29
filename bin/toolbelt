@@ -26,6 +26,14 @@ printf "${P}%s${O}\n" \
 "  next-item \"text\"                     adds to open-items.md with the next number" \
 "  what-it-needs                          a new table of what every grant needs, from the 183 requirements files" \
 "  library-check                          every grant library passage: word count, still matches its source?" \
+"  today                                  one calm page: the next small thing in each part of life" \
+"  grant-next [n]                         the grants closing soonest you can go for, with what each needs" \
+"  doc-ready <file> [--words N] [--grant #]  long dashes, wearable, word limit, the grant AI rule" \
+"  receipt-box | list                     file receipts by date and kind (tax, ndis, home, work)" \
+"  build-vs-buy [name]                    make it or buy it, compared fairly" \
+"  meals | meals shop berry x5 eggs x2    recipes, shopping list, protein counted" \
+"  ndis-log | add | done 3                 who, what, and who is waiting on whom (private)" \
+"  gig-plan                               recording session: when to leave, and a calendar file" \
 "  man <tool>                             the old skool manual for any tool here (make-manpages rebuilds them)" \
 "  pinkbanner \"WORD\" [line]               big pink letters" \
 "  toolbelt                               this list" \

@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""gig-plan : plan a recording session at a venue. Asks venue, day, start time, travel and setup minutes;
+prints when to leave and writes a calendar file (.ics) you can open in any calendar. By embedded-by-n.
+Files go in ~/Documents/embedded-private/gigs/ (laptop only)."""
+import os, datetime, subprocess
+D = os.path.expanduser("~/Documents/embedded-private/gigs"); os.makedirs(D, exist_ok=True); P, O = "\033[38;5;213m", "\033[0m"
+subprocess.run(["pinkbanner", "GIG", "recording session planner"])
+q = lambda s, d="": input(f"{P}{s}{O} ").strip() or d
+venue = q("venue:"); day = q("date (YYYY-MM-DD):"); start = q("start time (HH:MM, 24 hour):")
+travel = int(q("travel minutes (Enter = 30):", "30")); setup = int(q("setup minutes before start (Enter = 45):", "45")); length = int(q("session length in minutes (Enter = 120):", "120"))
+gear = q("gear to bring (optional):")
+st = datetime.datetime.fromisoformat(f"{day}T{start}"); arrive = st - datetime.timedelta(minutes=setup); leave = arrive - datetime.timedelta(minutes=travel); end = st + datetime.timedelta(minutes=length)
+print(f"\n{P}{venue}, {st:%A %-d %B}\n  leave home  {leave:%H:%M}\n  arrive      {arrive:%H:%M}  (setup)\n  recording   {st:%H:%M} to {end:%H:%M}\n  home about  {end + datetime.timedelta(minutes=travel + 20):%H:%M}{O}")
+f = lambda t: t.strftime("%Y%m%dT%H%M%S"); name = f"{D}/{day}_{venue.replace(' ', '-')[:30]}.ics"
+open(name, "w").write("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//embedded-by-n//gig-plan//EN\r\nBEGIN:VEVENT\r\n"
+    f"UID:{f(st)}-{abs(hash(venue))}@gig-plan\r\nDTSTAMP:{f(datetime.datetime.now())}\r\nDTSTART:{f(leave)}\r\nDTEND:{f(end + datetime.timedelta(minutes=travel))}\r\n"
+    f"SUMMARY:Recording: {venue}\r\nLOCATION:{venue}\r\nDESCRIPTION:Leave {leave:%H:%M}. Setup from {arrive:%H:%M}. Recording {st:%H:%M}-{end:%H:%M}. Gear: {gear}\r\n"
+    "END:VEVENT\r\nEND:VCALENDAR\r\n")
+print(f"{P}Calendar file: {name}{O}")
