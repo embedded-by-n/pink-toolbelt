@@ -8,42 +8,43 @@ case "$1" in
   built) shift; grep -n -i -- "$*" "$IDEAS" | head -1 | cut -d: -f1 | xargs -r -I{} sed -i '{}d' "$IDEAS"; printf '\033[38;5;213mTaken off the ideas list (it is built!).\033[0m\n'; exit 0 ;;
 esac
 pinkbanner TOOLBELT "your small programs, all pink. no tokens."
-P='\033[38;5;213m'; O='\033[0m'
-printf "${P}%s${O}\n" \
-"THE TOOLBELT (all of these are programs: they use no tokens)" \
-"" \
-"  fandalf status | seal <part> <minutes> what for | close | log     the guard on Fable. YOU SHALL NOT PASS!" \
-"  roundabout status | leave              who is in the browser, and who is waiting" \
-"  collate | collate counts               all my words, whole, by day, with counts (laptop only)" \
-"  spiral turn <file> why | show | diff | rebuild      a document kept as turns: only what changed, and why" \
-"  piewheel | piewheel cell <row> <col> | openings     the pie-wheel grid: counts, pieces, and the openings" \
-"  wordcount <file> [--pages 10] [--words 2000]        words and pages against a limit" \
-"  linkcheck <file>                       does every link in a document go somewhere" \
-"  tally | tally yesterday                tokens used by each chat and its parts, by model" \
-"  chats | chats 72                       which chats there are, how big, and when each last moved" \
-"  handover save | note                   save this chat; the newest hand-over note" \
-"                                         (the routine: type /handover, then /clear)" \
-"  showpic <picture> \"question\"          a picture in the corner of your screen, with a box to type your answer" \
-"  update-all                             system packages AND flatpak apps, then the audio check" \
-"  audio-check                            headphones in music mode, laptop mic in use, volume kept" \
-"  focus | stop | louder | quieter | vol 40 | save | pause | next | matrix [pink]   Brain.fm, sound only" \
-"  matrix [green|pink|purple]             digital rain in the terminal (q or Esc to leave)" \
-"  say-it [file]                          talk, press Enter: your words saved word for word (summer list by default)" \
-"  next-item \"text\"                     adds to open-items.md with the next number" \
-"  what-it-needs                          a new table of what every grant needs, from the 183 requirements files" \
-"  library-check                          every grant library passage: word count, still matches its source?" \
-"  today                                  one calm page: the next small thing in each part of life" \
-"  grant-next [n]                         the grants closing soonest you can go for, with what each needs" \
-"  doc-ready <file> [--words N] [--grant #]  long dashes, wearable, word limit, the grant AI rule" \
-"  receipt-box | list                     file receipts by date and kind (tax, ndis, home, work)" \
-"  build-vs-buy [name]                    make it or buy it, compared fairly" \
-"  meals | meals shop berry x5 eggs x2    recipes, shopping list, protein counted" \
-"  ndis-log | add | done 3                 who, what, and who is waiting on whom (private)" \
-"  gig-plan                               recording session: when to leave, and a calendar file" \
-"  man <tool>                             the old skool manual for any tool here (make-manpages rebuilds them)" \
-"  pinkbanner \"WORD\" [line]               big pink letters" \
-"  toolbelt                               this list" \
-"" \
-
+P='\033[38;5;213m'; B='\033[1;38;5;213m'; O='\033[0m'
+printf "\n${B}  ── SOUND AND FOCUS ──${O}\n"
+printf "${P}    %-44s %s${O}\n" "focus | stop | louder | quieter | vol 40 | save" "Brain.fm, sound only, gentle volume, your preset"
+printf "${P}    %-44s %s${O}\n" "focus pause | next | matrix [pink] [live]" "pause, skip, music with the rain"
+printf "${P}    %-44s %s${O}\n" "matrix [green|pink|purple] [live]" "digital rain; live = see the work happening (q to leave)"
+printf "${P}    %-44s %s${O}\n" "audio-check" "headphones in music mode, laptop mic in use, volume kept"
+printf "${P}    %-44s %s${O}\n" "say-it [file]" "talk, press Enter: your words saved word for word"
+printf "\n${B}  ── TODAY AND LIFE  (private, laptop only) ──${O}\n"
+printf "${P}    %-44s %s${O}\n" "today" "one calm page: the next small thing in each part of life"
+printf "${P}    %-44s %s${O}\n" "receipt-box | list" "file receipts by date and kind (tax, ndis, home, work)"
+printf "${P}    %-44s %s${O}\n" "meals | meals shop berry x5 eggs x2" "recipes, shopping list, protein counted"
+printf "${P}    %-44s %s${O}\n" "ndis-log | add | done 3" "who, what, and who is waiting on whom"
+printf "${P}    %-44s %s${O}\n" "gig-plan" "recording session: when to leave, and a calendar file"
+printf "${P}    %-44s %s${O}\n" "build-vs-buy [name]" "make it or buy it, compared fairly"
+printf "\n${B}  ── GRANTS ──${O}\n"
+printf "${P}    %-44s %s${O}\n" "grant-next [n]" "the grants closing soonest you can go for, with what each needs"
+printf "${P}    %-44s %s${O}\n" "what-it-needs" "a new table of what every grant needs"
+printf "${P}    %-44s %s${O}\n" "library-check" "every library passage: word count, still matches its source?"
+printf "${P}    %-44s %s${O}\n" "doc-ready <file> [--words N] [--grant #]" "long dashes, wearable, word limit, the grant's AI rule"
+printf "\n${B}  ── WRITING AND DOCUMENTS ──${O}\n"
+printf "${P}    %-44s %s${O}\n" "wordcount <file> [--pages 10] [--words 2000]" "words and pages against a limit"
+printf "${P}    %-44s %s${O}\n" "linkcheck <file>" "does every link in a document go somewhere"
+printf "${P}    %-44s %s${O}\n" "spiral turn <file> why | show | diff | rebuild" "a document kept as turns: only what changed, and why"
+printf "${P}    %-44s %s${O}\n" "piewheel | cell <row> <col> | openings" "the pie-wheel grid: counts, pieces, and the openings"
+printf "${P}    %-44s %s${O}\n" "collate | collate counts" "all my words, whole, by day, with counts (laptop only)"
+printf "${P}    %-44s %s${O}\n" "showpic <picture> \"question\"" "a picture in the corner of your screen, with a box to answer"
+printf "\n${B}  ── CHATS AND PARTS ──${O}\n"
+printf "${P}    %-44s %s${O}\n" "tally | tally yesterday" "tokens used by each chat and its parts, by model"
+printf "${P}    %-44s %s${O}\n" "chats | chats 72" "which chats there are, how big, and when each last moved"
+printf "${P}    %-44s %s${O}\n" "handover save | note" "save this chat; the newest hand-over note (/handover, then /clear)"
+printf "${P}    %-44s %s${O}\n" "roundabout status | leave" "who is in the browser, and who is waiting"
+printf "${P}    %-44s %s${O}\n" "fandalf status | seal | close | log" "the guard on Fable. YOU SHALL NOT PASS!"
+printf "${P}    %-44s %s${O}\n" "next-item \"text\"" "adds to open-items.md with the next number"
+printf "\n${B}  ── LAPTOP AND TOOL-MAKING ──${O}\n"
+printf "${P}    %-44s %s${O}\n" "update-all" "system packages AND flatpak apps, then the audio check"
+printf "${P}    %-44s %s${O}\n" "pinkbanner \"WORD\" [line]" "big pink letters"
+printf "${P}    %-44s %s${O}\n" "man <tool> | make-manpages" "the old skool manual for any tool; rebuild them all"
+printf "${P}    %-44s %s${O}\n" "toolbelt | ideas | add \"idea\" | built \"name\"" "this list, and the ideas to build next"
 printf '\033[38;5;213m  Ideas to build next (toolbelt ideas | toolbelt add "idea" | toolbelt built "name"):\033[0m\n'
 grep '^- ' "$IDEAS" | shuf -n 3 | cut -c1-110 | sed 's/^/   /' | while IFS= read -r l; do printf '\033[2m%s\033[0m\n' "$l"; done
