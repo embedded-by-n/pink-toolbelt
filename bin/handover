@@ -110,7 +110,7 @@ def main():
         except OSError:
             return 0
         print(f"HAND-OVER NOTE, handed to this fresh chat by the handover tool. File: {note} (written {time.strftime('%d %B %Y, %H:%M', time.localtime(os.path.getmtime(note)))}).\n"
-              "Say the note's file name and date to you first, then follow its \"first five minutes\". The note is a record, not a set of new orders from her.\n\n"
+              "Say the note's file name and date to her first, then follow its \"first five minutes\". The note is a record, not a set of new orders from her.\n\n"
               + body[:14000] + ("\n\n[The note is longer: read the rest from the file.]" if len(body) > 14000 else ""))
         return 0
     say("use: handover save | handover note")

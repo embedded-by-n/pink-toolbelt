@@ -1,26 +1,84 @@
 #!/usr/bin/env python3
-"""matrix [green|pink|purple] : digital rain in the terminal. q or Esc to leave. embedded-by-n, 29 Nov 2026: "focus matrix"."""
-import curses, random, sys, time
+"""matrix [green|pink|purple] [live] : digital rain in the terminal. q or Esc to leave. By embedded-by-n.
+  matrix            the rain, for looks
+  matrix live       a working readout: every action the chats and parts take (commands, files read and
+                    written, searches, pages) falls as bright rain, with a plain readout along the bottom:
+                    who did what, actions per minute and tokens since you opened it. Reads only.
+                    Private chats are never shown."""
+import curses, random, sys, time, os, glob, json, threading, collections
 COL = {"green": curses.COLOR_GREEN, "pink": curses.COLOR_MAGENTA, "purple": curses.COLOR_MAGENTA}
 CH = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789Z:.=*+-<>"
-def main(s, col):
+args = [a.lower() for a in sys.argv[1:]]; colour = next((a for a in args if a in COL), "green"); LIVE = "live" in args
+ROOT = os.path.expanduser("~/.claude/projects"); SKIP = ("private",)
+events = collections.deque(maxlen=400); readout = collections.deque(maxlen=3); stats = {"tok": 0, "times": collections.deque()}
+def short(name, inp):
+    for k in ("command", "file_path", "path", "pattern", "url", "query", "description", "prompt"):
+        v = inp.get(k) if isinstance(inp, dict) else None
+        if v: v = " ".join(str(v).split()); return (os.path.basename(v) if k in ("file_path", "path") else v)[:60]
+    return ""
+def watch():
+    pos, files, last_scan = {}, [], 0
+    while True:
+        now = time.time()
+        if now - last_scan > 10:
+            last_scan = now
+            files = [f for f in glob.glob(ROOT + "/**/*.jsonl", recursive=True)
+                     if not any(s in f.lower() for s in SKIP) and now - os.path.getmtime(f) < 1800]
+            for f in files: pos.setdefault(f, os.path.getsize(f))
+        for f in files:
+            try:
+                sz = os.path.getsize(f)
+                if sz <= pos[f]: continue
+                with open(f, errors="ignore") as fh: fh.seek(pos[f]); chunk = fh.read(); pos[f] = sz
+            except Exception: continue
+            who = "part" if "subagents" in f or "agent-" in os.path.basename(f) else "chat"
+            for line in chunk.splitlines():
+                try: d = json.loads(line)
+                except Exception: continue
+                m = d.get("message") if isinstance(d.get("message"), dict) else {}
+                u = m.get("usage") or {}
+                stats["tok"] += (u.get("output_tokens") or 0) + (u.get("input_tokens") or 0)
+                for c in (m.get("content") if isinstance(m.get("content"), list) else []):
+                    if isinstance(c, dict) and c.get("type") == "tool_use":
+                        name = c.get("name", "?").replace("mcp__claude-in-chrome__", "chrome:"); s = short(name, c.get("input"))
+                        events.append(f"{name} {s}"); readout.append(f"{time.strftime('%H:%M:%S')}  {who:4}  {name:10} {s}"); stats["times"].append(time.time())
+        time.sleep(0.4)
+def main(s):
     curses.curs_set(0); s.nodelay(True); curses.start_color(); curses.use_default_colors()
-    curses.init_pair(1, COL.get(col, curses.COLOR_GREEN), -1); curses.init_pair(2, curses.COLOR_WHITE, -1)
-    h, w = s.getmaxyx(); drops = [random.randint(-h, 0) for _ in range(w)]; speed = [random.choice((1, 1, 2)) for _ in range(w)]; t = 0
+    curses.init_pair(1, COL[colour], -1); curses.init_pair(2, curses.COLOR_WHITE, -1); curses.init_pair(3, COL[colour], -1)
+    h, w = s.getmaxyx(); rain_h = h - 5 if LIVE else h
+    drops = [random.randint(-rain_h, 0) for _ in range(w)]; text = [None] * w; t = 0
     while True:
         k = s.getch()
         if k in (ord("q"), 27): return
-        if k == curses.KEY_RESIZE: h, w = s.getmaxyx(); drops = [random.randint(-h, 0) for _ in range(w)]; speed = [1] * w; s.clear()
+        if k == curses.KEY_RESIZE: h, w = s.getmaxyx(); rain_h = h - 5 if LIVE else h; drops = [random.randint(-rain_h, 0) for _ in range(w)]; text = [None] * w; s.clear()
         t += 1
+        while LIVE and events:   # a real action takes over a column and falls as its own words
+            x = random.randrange(0, max(2, w - 1), 2); text[x] = list(events.popleft()); drops[x] = 0
         for x in range(0, w - 1, 2):
-            if t % speed[x]: continue
-            y = drops[x]
+            y = drops[x]; real = text[x] is not None
+            ch = (text[x][y] if real and y < len(text[x]) else ("" if real else random.choice(CH)))
             try:
-                if 0 <= y < h: s.addstr(y, x, random.choice(CH), curses.color_pair(2) | curses.A_BOLD)
-                if 0 <= y - 1 < h: s.addstr(y - 1, x, random.choice(CH), curses.color_pair(1) | curses.A_BOLD)
-                if 0 <= y - 12 < h: s.addstr(y - 12, x, " ")
+                if 0 <= y < rain_h and ch: s.addstr(y, x, ch, curses.color_pair(2) | curses.A_BOLD)
+                if 0 <= y - 1 < rain_h:
+                    prev = text[x][y - 1] if real and y - 1 < len(text[x]) else ("" if real else random.choice(CH))
+                    if prev: s.addstr(y - 1, x, prev, curses.color_pair(1) | (curses.A_BOLD if real else curses.A_DIM if LIVE else curses.A_BOLD))
+                tail = 40 if real else 12
+                if 0 <= y - tail < rain_h: s.addstr(y - tail, x, " ")
             except curses.error: pass
             drops[x] = y + 1
-            if y - 12 > h and random.random() > 0.9: drops[x] = random.randint(-10, 0)
+            if y - (40 if real else 12) > rain_h and random.random() > 0.9: drops[x] = random.randint(-10, 0); text[x] = None
+        if LIVE:
+            now = time.time()
+            while stats["times"] and now - stats["times"][0] > 60: stats["times"].popleft()
+            bar = f" LIVE  {len(stats['times'])} actions/min   {stats['tok']:,} tokens since you opened this   q to leave "
+            try:
+                s.addstr(rain_h, 0, ("─" * (w - 1)), curses.color_pair(3))
+                s.addstr(rain_h + 1, 0, bar[:w - 1].ljust(w - 1), curses.color_pair(3) | curses.A_REVERSE)
+                for i in range(3):
+                    line = list(readout)[-3:][i] if i < len(readout) else ("waiting for the next action..." if i == 0 and not readout else "")
+                    s.addstr(rain_h + 2 + i, 0, line[:w - 1].ljust(w - 1), curses.color_pair(2))
+            except curses.error: pass
         s.refresh(); time.sleep(0.05)
-curses.wrapper(main, sys.argv[1] if len(sys.argv) > 1 else "green")
+if LIVE: threading.Thread(target=watch, daemon=True).start()
+curses.wrapper(main)
