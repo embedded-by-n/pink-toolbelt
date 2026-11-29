@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# LINKCHECK : does every link in a document go somewhere? No part needed.
+#
+#   linkcheck <file>          a .md, .txt or .pdf: every web address in it is tried once
+# Says for each link: fine, moved, private or needs signing in, or broken. Changes nothing.
+# It cannot judge whether the page says what the words promise: that reading is the link monkey's.
+import sys, os, re, subprocess, concurrent.futures
+
+PINK, OFF = "\033[38;5;213m", "\033[0m"
+
+
+def say(t):
+    print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
+
+
+def text_of(path):
+    if path.lower().endswith(".pdf"):
+        raw = open(path, "rb").read().decode("latin-1")                      # link targets stored in the PDF itself
+        found = re.findall(r"/URI\s*\((.*?)\)", raw)
+        return "\n".join(found) + "\n" + subprocess.run(["pdftotext", path, "-"], capture_output=True, text=True).stdout
+    return open(path, encoding="utf-8", errors="replace").read()
+
+
+def try_link(url):
+    try:
+        r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-L", "--max-time", "15", "-A", "linkcheck", "-w", "%{http_code} %{num_redirects}", url],
+                           capture_output=True, text=True, timeout=25)
+        code, hops = (r.stdout.split() + ["000", "0"])[:2]
+    except (OSError, subprocess.TimeoutExpired):
+        code, hops = "000", "0"
+    if code.startswith("2"):
+        return ("fine" if hops == "0" else "fine (moved, follows on)"), code
+    if code in ("401", "403", "404") and "github.com" in url:
+        return "private, or not there (GitHub hides private pages as missing)", code
+    if code in ("401", "403", "429", "999"):
+        return "needs signing in, or turns programs away", code
+    if code == "000":
+        return "no answer", code
+    return "BROKEN", code
+
+
+def main():
+    if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
+        say("use: linkcheck <file>")
+        return 1
+    path = sys.argv[1]
+    text = text_of(path)
+    urls = sorted(set(u.rstrip(".,;:)]>'\"") for u in re.findall(r"https?://[^\s<>\"'\\)\]]+", text)))
+    locals_ = []
+    if path.lower().endswith(".md"):
+        for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
+            if not re.match(r"[a-z]+:", target):
+                locals_.append(target)
+    say(f"{os.path.basename(path)}: {len(urls)} web links, {len(set(locals_))} links to files beside it")
+    plain = [u for u in urls if u.startswith("http://")]
+    with concurrent.futures.ThreadPoolExecutor(8) as ex:
+        results = list(zip(urls, ex.map(try_link, urls)))
+    tally = {}
+    for url, (what, code) in results:
+        tally[what] = tally.get(what, 0) + 1
+        if not what.startswith("fine"):
+            say(f"  {what} [{code}]  {url}")
+    for t in sorted(set(locals_)):
+        if not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(path)), t)):
+            tally["file not found"] = tally.get("file not found", 0) + 1
+            say(f"  file not found  {t}")
+    for u in plain:
+        say(f"  not https  {u}")
+    say("  Totals: " + ", ".join(f"{v} {k}" for k, v in sorted(tally.items())) if tally else "  No links found.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

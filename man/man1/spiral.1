@@ -1,0 +1,22 @@
+.TH SPIRAL 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
+.SH NAME
+spiral \- a document kept as turns. Each turn stores only what changed, and why, instead of a whole new file.
+.SH DESCRIPTION
+.nf
+Nina, 23 November 2026: "can we also build the spiral theoretic model for use in the way i like to write
+documents? where you help with iterative changes and do the thing i like where the documents are then
+stored as iterative updates instead of whole files"
+First version. What "spiral theoretic model" means in her own terms is hers to say; this is only the storage.
+
+  spiral turn <file> why this turn was made     record the file as it is now as the next turn
+  spiral show <file>                            the turns: number, when, why, lines added and taken out
+  spiral diff <file> <turn>                     exactly what that turn changed
+  spiral rebuild <file> <turn> [out]            write the whole file as it stood at that turn (never over the file itself)
+
+Where turns live: a hidden folder ".spiral" beside the file. It uses git underneath, which keeps only the
+differences. Nothing is ever deleted, and the file you are working on is never changed by this tool.
+.fi
+.SH SEE ALSO
+.BR toolbelt (1)
+.SH AUTHOR
+embedded\-by\-n

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+# COLLATE : all of Nina's own words, whole, with counts. No part reads or copies anything: a program does.
+# Nina, 22 November 2026: "i want it to talk all my words and put them you know together and collated
+# right. not cherry picking what i said."  ...  "Everything, in one place"  ...  "locally".
+#
+#   collate            read every session record on this laptop and write her words, day by day
+#   collate counts     show the counts from the last run
+#
+# Where it writes: ~/Documents/all-my-words/  (this laptop only; never inside a repository)
+#   days/YYYY-MM-DD.md   everything she typed, said (talk) or answered in a tick box that day, in order
+#   COUNTS.md            what went in and where every item ended up: kept + set aside + held back + empty + seen twice
+#   set-aside.md         things in the records that are not her words (programs, parts, pasted notices): where, not thrown away
+#   held-back.md         where a line that reads as a password or access code sits; the text itself is not copied
+# Nothing is selected, shortened or reworded.
+import os, sys, re, json, glob, time, collections
+
+HOME = os.path.expanduser("~")
+ROOTS = [os.path.join(HOME, ".claude", "projects"), os.path.join(HOME, "Documents", "claude-conversation-records")]
+OUT = os.path.join(HOME, "Documents", "all-my-words")
+PINK, OFF = "\033[38;5;213m", "\033[0m"
+SECRET = re.compile(r"(pswd=|passw(or)?d\s*[:=]|sshpass\s+-p|\bghp_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9_-]{20,}|api[_-]?key\s*[:=])", re.I)
+NOT_HERS = ("Another Claude session sent a message", "[SYSTEM NOTIFICATION", "<task-notification>", "<local-command",
+            "Caveat:", "[Request interrupted", "This session is being continued", "<agent-message", "<cross-session-message",
+            "Base directory for this skill", "<command-message>", "[Artifact comment")
+MID = "The user sent a new message while you were working:"
+
+
+def say(t):
+    print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
+
+
+def local(ts):
+    """'2026-11-22T10:23:10.279Z' -> (local date, local time)."""
+    try:
+        t = time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")
+        lt = time.localtime(__import__("calendar").timegm(t))
+        return time.strftime("%Y-%m-%d", lt), time.strftime("%H:%M:%S", lt)
+    except (ValueError, TypeError):
+        return "undated", "--:--:--"
+
+
+def pieces(text):
+    """Split one recorded 'user' text into (kind, words) pieces. kind: typed, spoken, command, or a set-aside reason."""
+    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S).strip()
+    if not text:
+        return [("empty", "")]
+    out = []
+    if MID in text:                                   # her message sent while the chat was busy
+        for m in re.finditer(re.escape(MID) + r"\s*(.*?)\s*(?:This is how Claude Code surfaces|$)", text, flags=re.S):
+            if m.group(1).strip():
+                out.append(("typed", m.group(1).strip()))
+        return out or [("empty", "")]
+    if "<bash-input>" in text or "<bash-stdout>" in text:
+        for m in re.finditer(r"<bash-input>(.*?)</bash-input>", text, flags=re.S):
+            out.append(("command", m.group(1).strip()))
+        for m in re.finditer(r"----- what you said -----\s*(.*?)\s*</bash-stdout>", text, flags=re.S):
+            if m.group(1).strip():
+                out.append(("spoken", m.group(1).strip()))
+        return out or [("program output", text[:200])]
+    if "<command-name>" in text:
+        n = re.search(r"<command-name>(.*?)</command-name>", text, flags=re.S)
+        a = re.search(r"<command-args>(.*?)</command-args>", text, flags=re.S)
+        return [("command", ((n.group(1) if n else "") + " " + (a.group(1) if a else "")).strip())]
+    for mark in NOT_HERS:
+        if text.startswith(mark) or (mark.startswith("<") and mark in text[:400]):
+            return [("not hers: " + mark.strip("<>[:").split()[0].lower(), text[:200])]
+    return [("typed", text)]
+
+
+def main():
+    if sys.argv[1:2] == ["counts"]:
+        try:
+            say(open(os.path.join(OUT, "COUNTS.md"), encoding="utf-8").read())
+        except OSError:
+            say("No run yet. Type:  collate")
+        return 0
+    files = []
+    for root in ROOTS:
+        files += glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+    files = sorted(f for f in files if "/subagents/" not in f and not os.path.basename(f).startswith("agent-"))
+    seen, days = set(), collections.defaultdict(list)
+    c = collections.Counter(); aside, held = [], []
+    sessions = set()
+    for fi, path in enumerate(files):
+        if sys.stderr.isatty() and fi % 25 == 0:
+            print(f"  reading {fi}/{len(files)} records...", file=sys.stderr)
+        try:
+            fh = open(path, encoding="utf-8", errors="replace")
+        except OSError:
+            c["files that could not be opened"] += 1
+            continue
+        with fh:
+            for line in fh:
+                if '"type":"user"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    c["lines that could not be read"] += 1
+                    continue
+                if o.get("type") != "user" or o.get("isSidechain"):
+                    continue
+                key = (o.get("sessionId"), o.get("uuid"))
+                if key in seen:
+                    c["seen twice (a copy of a record already read)"] += 1
+                    continue
+                seen.add(key)
+                sessions.add(o.get("sessionId"))
+                content = (o.get("message") or {}).get("content")
+                texts = []
+                if isinstance(content, str):
+                    texts.append(("text", content))
+                elif isinstance(content, list):
+                    for b in content:
+                        if not isinstance(b, dict):
+                            continue
+                        if b.get("type") == "text":
+                            texts.append(("text", b.get("text", "")))
+                        elif b.get("type") == "tool_result":
+                            r = b.get("content")
+                            if isinstance(r, list):
+                                r = "\n".join(x.get("text", "") for x in r if isinstance(x, dict))
+                            texts.append(("result", r or ""))
+                day, clock = local(o.get("timestamp", ""))
+                sid = (o.get("sessionId") or "")[:8]
+                for src, text in texts:
+                    c["items in"] += 1
+                    if src == "result":
+                        if text.startswith(("The user answered", "Your questions have been answered")) or "The user wants to clarify these questions" in text:
+                            got = [("tick box", text.strip())]
+                        else:
+                            got = [("tool result", "")]
+                    elif o.get("isMeta") or o.get("isCompactSummary"):
+                        got = [("not hers: program note", text[:200])]
+                    else:
+                        got = pieces(text)
+                    if len(got) > 1:
+                        c["items in"] += len(got) - 1          # one record held several things of hers
+                    for kind, words in got:
+                        if kind in ("typed", "spoken", "command", "tick box"):
+                            if SECRET.search(words):
+                                c["held back (reads as a password or access code)"] += 1
+                                held.append(f"- {day} {clock} · chat {sid} · {kind} · {os.path.basename(path)}")
+                                continue
+                            c["kept: " + kind] += 1
+                            days[day].append((clock, sid, kind, words))
+                        elif kind == "empty":
+                            c["empty (nothing but a program reminder)"] += 1
+                        elif kind == "tool result":
+                            c["set aside: tool results (not her words)"] += 1
+                        else:
+                            c["set aside: " + kind] += 1
+                            aside.append(f"- {day} {clock} · chat {sid} · {kind} · starts: {words[:120]!r}")
+    os.makedirs(os.path.join(OUT, "days"), exist_ok=True)
+    words_total = 0
+    for day, items in days.items():
+        items.sort()
+        with open(os.path.join(OUT, "days", day + ".md"), "w", encoding="utf-8") as f:
+            f.write(f"# {day}: everything I typed, said or ticked\n\nMade by a program (collate). Whole and unchanged. {len(items)} items.\n")
+            for clock, sid, kind, words in items:
+                words_total += len(words.split())
+                f.write(f"\n\n---\n\n**{clock} · {kind} · chat {sid}**\n\n{words}\n")
+    with open(os.path.join(OUT, "set-aside.md"), "w", encoding="utf-8") as f:
+        f.write("# Set aside: in the records, but not my words\n\nNothing here was thrown away: each line says where it is.\n\n" + "\n".join(aside) + "\n")
+    with open(os.path.join(OUT, "held-back.md"), "w", encoding="utf-8") as f:
+        f.write("# Held back: lines that read as a password or an access code\n\nThe text is not copied. Each line says where it sits.\n\n" + "\n".join(held) + "\n")
+    kept = sum(v for k, v in c.items() if k.startswith("kept: "))
+    rest = sum(v for k, v in c.items() if k.startswith(("set aside", "held back", "empty")))
+    lines = [f"# Counts from collate, {time.strftime('%A %d %B %Y, %H:%M')}", "",
+             f"Session records read: {len(files)} files, {len(sessions)} different chats.",
+             f"Days with words of mine: {len(days)} ({min(days) if days else '-'} to {max(days) if days else '-'}).",
+             f"Words kept: about {words_total:,}.", "",
+             f"Items in: {c['items in']:,}", f"Items kept: {kept:,}", f"Set aside, held back or empty: {rest:,}",
+             f"Check: kept + the rest = {kept + rest:,} (should equal items in).", ""]
+    for k in sorted(c):
+        if k != "items in":
+            lines.append(f"- {k}: {c[k]:,}")
+    lines += ["", "By day:"] + [f"- {d}: {len(days[d])} items" for d in sorted(days)]
+    with open(os.path.join(OUT, "COUNTS.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    say("\n".join(lines[:12]))
+    say(f"\nWritten to {OUT}  (this laptop only)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

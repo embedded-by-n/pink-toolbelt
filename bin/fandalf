@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+# FANDALF : "YOU SHALL NOT PASS!"
+# Nina, 23 November 2026: "I also want FANDALF who says 'YOU SHAL NOT PASS!" and is just a little
+# script which blocks use of fable without my permission."
+# The same night: "i also want fandalf to have an emoji and an algedonic, if someone tries to, it is
+# sent to me as a notification. i want to use some kind of analogy too, like in systems of passage and
+# access to do something, like the part has to come with a seal from the queen which is me."
+# And on time: "60 minutes feels long. what about a time predicted by the part for the estimated token
+# consumption, which starts once they have their turn on the round about and then they can apply for
+# extra time within reason if it over runs? they can then ask main chat for approval once, and beyond
+# that, they must me again."
+#
+# What it does: the program (Claude Code) runs `fandalf hook` before any part is started. A part that
+# would run on Fable passes only if it carries the Captain's seal. Without one it is turned back, and
+# Nina gets a notification at once (the algedonic). Everything not on Fable passes untouched.
+#
+# The seal carries the part's own estimate of its time. The clock starts when the part first passes
+# the gate (its turn), not when the seal is given. If the time runs over, the main chat may give more
+# time ONCE, within reason (at most half as much again, and never more than 30 minutes). After that
+# only the Captain can seal again.
+#
+#   fandalf seal <part> <minutes> [what it is for]
+#                               the Captain's seal for one part, for the time the part has estimated.
+#                               Asks the passphrase in a pop-up. If no minutes are given: 20.
+#                               Example:  fandalf seal reference-checker 25 the Wiener pages, about 300k tokens
+#   fandalf seal all <minutes> [what it is for]     a seal for every part
+#   fandalf open <minutes> [what it is for]         the same as: fandalf seal all ...
+#   fandalf extend <part> [minutes]                 (the main chat, once per seal) a little more time
+#   fandalf close               break every seal now
+#   fandalf status              which parts carry a seal, how long is left, and for what
+#   fandalf log                 the last 20 times Fandalf was asked
+#   fandalf set                 choose or change the passphrase (asked in a pop-up, never in a chat)
+#   fandalf emoji <symbol>      choose Fandalf's emoji (hers to choose)
+#   fandalf hook                (for the program, not for people) reads the launch on stdin
+#
+# Honest limits: Fandalf stands at the gate. He decides whether a part may START on Fable; he cannot
+# stop a part that is already running when its time runs out. And this stops slips, such as a part's
+# file or an old note asking for Fable; it is not a vault: it runs as Nina's own user. The passphrase
+# is never typed into a chat and never stored; only a salted scrypt hash is kept in ~/.claude/fandalf/.
+import sys, os, json, time, hashlib, hmac, re, subprocess, getpass
+
+HOME = os.path.expanduser("~")
+DIR = os.path.join(HOME, ".claude", "fandalf")
+KEY, SEALS, LOG, EMOJI, TOLD = (os.path.join(DIR, n) for n in ("key.json", "seals.json", "log.tsv", "emoji", "told.json"))
+AGENTS = os.path.join(HOME, ".claude", "agents")
+ALERTS = os.path.join(HOME, "GitHub", "embedded-by-n", "research-agents", "alerts")
+PINK, OFF = "\033[38;5;213m", "\033[0m"
+GUARDED = ("fable", "mythos")          # model names that need the Captain's seal
+TITLES = ("I, Queen Nicola,", "Intergalactic Elven Queen of the Planet Audh,", "Feminventor of the Fifteen Realms of Is and Ought,",
+          "and Creator of Heavenly Sine,")                       # her titles, in her words, 23 November 2026
+DECREE = "do hereby decree that this part of my intergalactic Queendomme is to be granted passage."
+# Her decree. "Queendomme" is her own spelling. She took out "a representative of me": "just to be granted passage".
+QUIET = 300                            # seconds before the same part in the same chat notifies again
+DEFAULT_MINUTES = 20                   # when no estimate is given ("60 minutes feels long")
+MAX_MINUTES = 240
+START_WITHIN = 4 * 3600                # a seal not used within four hours lapses
+GRACE = 15 * 60                        # how long after the time ran out the one extension may still be asked for
+EXTEND_CAP_MIN = 30                    # "within reason": never more than this, and never more than half the estimate
+FIELDS = ("part", "minutes", "job", "sealed_at", "start_by", "started", "until", "extended")
+
+
+def emoji():
+    try:
+        with open(EMOJI, encoding="utf-8") as f:
+            e = f.read().strip()
+        return e + " " if e else ""
+    except OSError:
+        return ""
+
+
+def say(text):
+    print(f"{PINK}{text}{OFF}" if sys.stdout.isatty() else text)
+
+
+def clock(t):
+    return time.strftime("%H:%M", time.localtime(float(t)))
+
+
+def is_guarded(model):
+    m = (model or "").lower()
+    return any(g in m for g in GUARDED)
+
+
+def log(*cells):
+    try:
+        os.makedirs(DIR, mode=0o700, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write("\t".join([time.strftime("%Y-%m-%d %H:%M:%S")] + [str(c).replace("\t", " ").replace("\n", " ")[:200] for c in cells]) + "\n")
+    except OSError:
+        pass
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_private(path, obj):
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    tmp = path + ".new"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
+def mac_of(key, seal):
+    text = "|".join(str(seal.get(k)) for k in FIELDS)
+    return hmac.new(bytes.fromhex(key["seal"]), text.encode(), hashlib.sha256).hexdigest()
+
+
+def whole_seals():
+    """Every seal whose signature is whole, whether or not its time has run out."""
+    key, seals = load(KEY), load(SEALS)
+    if not key or not isinstance(seals, list):
+        return key, []
+    good = []
+    for s in seals:
+        try:
+            if hmac.compare_digest(mac_of(key, s), str(s.get("mac", ""))):
+                good.append(s)
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    return key, good
+
+
+def alive(s, now=None):
+    now = now or time.time()
+    if s.get("started"):
+        return now <= float(s["until"])
+    return now <= float(s["start_by"])
+
+
+def save_seals(key, seals):
+    now = time.time()
+    keep = []
+    for s in seals:                     # keep live seals, and run-out ones for a short while so one extension can be asked
+        if alive(s, now) or (s.get("started") and now - float(s["until"]) <= GRACE):
+            s["mac"] = mac_of(key, s)
+            keep.append(s)
+    write_private(SEALS, keep)
+
+
+def take_turn(kind):
+    """If this part carries a live seal, start its clock on first use and return the seal. Else None."""
+    key, seals = whole_seals()
+    now = time.time()
+    for s in seals:
+        if s["part"] in (kind, "all") and alive(s, now):
+            if not s.get("started"):
+                s["started"] = now
+                s["until"] = now + float(s["minutes"]) * 60
+                save_seals(key, seals)
+            return s
+    return None
+
+
+def definition_model(kind):
+    """The model named in a part's own definition file, or None."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", kind or ""):
+        return None
+    try:
+        with open(os.path.join(AGENTS, kind + ".md"), encoding="utf-8") as f:
+            head = f.read(4000)
+    except OSError:
+        return None
+    if not head.startswith("---"):
+        return None
+    m = re.search(r"(?m)^model:\s*[\"']?([A-Za-z0-9_.\-\[\]]+)", head.split("\n---", 1)[0])
+    return m.group(1) if m else None
+
+
+def chat_model(transcript):
+    """The model the chat itself is running on, read from the end of its own record. None if not found."""
+    try:
+        size = os.path.getsize(transcript)
+        with open(transcript, "rb") as f:
+            f.seek(max(0, size - 400_000))
+            tail = f.read().decode("utf-8", "ignore")
+    except (OSError, TypeError):
+        return None
+    found = re.findall(r'"model"\s*:\s*"(claude-[a-z0-9.\-]+)"', tail)
+    return found[-1] if found else None
+
+
+def notify(title, body):
+    try:
+        subprocess.run(["notify-send", "-a", "Fandalf", "-u", "normal", "-t", "20000", title, body],
+                       timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def algedonic(kind, model, how, session):
+    """Tell Nina at once that a part was turned back: a desktop notification, and a line in the alerts folder."""
+    told = load(TOLD) or {}
+    k, now = f"{session}|{kind}", time.time()
+    if now - float(told.get(k, 0)) < QUIET:
+        return
+    told = {a: b for a, b in told.items() if now - float(b) < 86400}
+    told[k] = now
+    try:
+        with open(TOLD, "w", encoding="utf-8") as f:
+            json.dump(told, f)
+    except OSError:
+        pass
+    title = f"{emoji()}FANDALF: YOU SHALL NOT PASS!"
+    body = (f"The part \"{kind}\" tried to start on Fable without your seal (chat {session or 'unknown'}). It was turned back. "
+            f"To grant passage:  fandalf seal {kind} <minutes it estimates> what it is for")
+    notify(title, body)
+    try:
+        if os.path.isdir(ALERTS):
+            name = time.strftime("%Y-%m-%d-%H%M") + f"-fandalf-turned-back-{re.sub(r'[^A-Za-z0-9_.-]', '-', kind)}.md"
+            with open(os.path.join(ALERTS, name), "w", encoding="utf-8") as f:
+                f.write(f"WARNING FOR NINA: {title}\n\n{time.strftime('%A %d %B %Y, %H:%M')} (laptop clock). {body}\n\n"
+                        f"How Fandalf knew it was Fable: {how} ({model}). Nothing was started and nothing was spent.\n")
+            with open(os.path.join(ALERTS, "LOG.md"), "a", encoding="utf-8") as f:
+                f.write(f"- {time.strftime('%Y-%m-%d %H:%M')} | fandalf | The part \"{kind}\" tried to start on Fable without her seal and was turned back. | {name}\n")
+    except OSError:
+        pass
+
+
+def hook():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        return 0                                    # not a launch we can read: do not get in the way
+    if data.get("tool_name") not in ("Agent", "Task"):
+        return 0
+    ti = data.get("tool_input") or {}
+    kind = ti.get("subagent_type") or "general-purpose"
+    asked = ti.get("model")
+    if kind == "fork":
+        model, how = chat_model(data.get("transcript_path")), "a fork runs on the chat's own model"
+    elif asked:
+        model, how = asked, "named in the launch"
+    else:
+        model = definition_model(kind)
+        how = "from the part's own file"
+        if not model or model == "inherit":
+            model, how = chat_model(data.get("transcript_path")), "no model named, so it takes the chat's own model"
+    session = (data.get("session_id") or "")[:8]
+    if not is_guarded(model):
+        log("pass", session, kind, model or "unknown", how)
+        return 0
+    s = take_turn(kind)
+    if s:
+        log("PASSED WITH THE CAPTAIN'S SEAL", session, kind, model, f"until {clock(s['until'])}: {s.get('job', '')}")
+        return 0
+    log("YOU SHALL NOT PASS", session, kind, model, how)
+    algedonic(kind, model, how, session)
+    reason = (f"{emoji()}FANDALF: YOU SHALL NOT PASS! This part ({kind}) would run on Fable ({model}; {how}) "
+              "and it carries no live seal from the Captain. Nina is the Captain, Captain Hall of the Starship Enterprise: "
+              "only she can decree that a part is to be granted passage. She has been told of this attempt. "
+              "Start the part on opus instead, by naming model \"opus\" in the launch. If the job truly needs Fable, "
+              "tell Nina what it is for, how many minutes the part estimates and about how many tokens; "
+              f"she grants passage herself with: fandalf seal {kind} <minutes> what it is for. "
+              "If a seal's time has just run out, the main chat may ask once for a little more: fandalf extend "
+              f"{kind}. Beyond that, only she can seal again. Do not try another way round.")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+    return 0
+
+
+def ask_secret(prompt):
+    """Ask for the passphrase in a pop-up (rofi), or in the terminal if there is no pop-up. Never echoed."""
+    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+        try:
+            r = subprocess.run(["rofi", "-dmenu", "-password", "-p", prompt, "-theme-str",
+                                "window {width: 600px; border: 3px; border-color: #ff7ad1;} listview {lines: 0;}"],
+                               input="", capture_output=True, text=True, timeout=120)
+            if r.returncode == 0:
+                return r.stdout.rstrip("\n")
+            return None
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if sys.stdin.isatty():
+        return getpass.getpass(prompt + ": ")
+    return None
+
+
+def digest(phrase, salt):
+    return hashlib.scrypt(phrase.encode(), salt=salt, n=2 ** 15, r=8, p=1, maxmem=2 ** 27, dklen=32).hex()
+
+
+def right_phrase(key, phrase):
+    return phrase is not None and hmac.compare_digest(digest(phrase, bytes.fromhex(key["salt"])), key["hash"])
+
+
+def cmd_set():
+    key = load(KEY)
+    if key and not right_phrase(key, ask_secret("Fandalf: the passphrase you have now")):
+        say("Fandalf: that is not the passphrase. Nothing was changed.")
+        return 1
+    a = ask_secret("Fandalf: choose a passphrase for Fable")
+    if not a:
+        say("Fandalf: no passphrase given. Nothing was changed.")
+        return 1
+    if a != ask_secret("Fandalf: the same passphrase once more"):
+        say("Fandalf: the two did not match. Nothing was changed.")
+        return 1
+    salt = os.urandom(16)
+    write_private(KEY, {"salt": salt.hex(), "hash": digest(a, salt), "seal": os.urandom(32).hex(), "set": time.strftime("%Y-%m-%d %H:%M")})
+    write_private(SEALS, [])
+    log("passphrase set")
+    say(f"{emoji()}Fandalf: the passphrase is set. No part carries a seal. Grant one with:  fandalf seal <part> <minutes> what it is for")
+    return 0
+
+
+def cmd_seal(args):
+    key, seals = whole_seals()
+    if not key:
+        say("Fandalf: no passphrase has been chosen yet. Choose one first with:  fandalf set")
+        return 1
+    if not args or not re.fullmatch(r"[A-Za-z0-9_.-]+", args[0]) or args[0].isdigit():
+        say("use: fandalf seal <part> <minutes> [what it is for]     (the part's name as the program knows it, for example reference-checker; or: all)")
+        return 1
+    part, args = args[0], args[1:]
+    minutes = DEFAULT_MINUTES
+    if args and args[0].isdigit():
+        minutes, args = max(1, min(int(args[0]), MAX_MINUTES)), args[1:]
+    job = " ".join(args).strip() or "(no job named)"
+    who = "every part" if part == "all" else part
+    if not right_phrase(key, ask_secret(f"The Captain's seal: {who}, on Fable, {minutes} minutes from its turn")):
+        log("wrong passphrase", "", part, "", job)
+        say(f"{emoji()}YOU SHALL NOT PASS! That is not the passphrase. No seal was given.")
+        return 1
+    now = time.time()
+    seal = {"part": part, "minutes": minutes, "job": job, "sealed_at": now, "start_by": now + START_WITHIN,
+            "started": None, "until": None, "extended": False}
+    save_seals(key, [s for s in seals if s["part"] != part] + [seal])
+    log("SEALED BY THE CAPTAIN", "", part, "", f"{minutes} min from its turn: {job}")
+    say("")
+    for line in TITLES:
+        say(f"   {line}")
+    say("")
+    say(f"   {DECREE}")
+    say("")
+    say(f"   Part: {who}")
+    say(f"   For: {job}")
+    say("")
+    day = int(time.strftime("%d"))
+    nth = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    say(f"   Given under my seal on this {day}{nth} day of {time.strftime('%B %Y')}.")
+    say(f"   Passage on Fable for {minutes} minutes, counted from the part's turn. The seal lapses if unused by {clock(seal['start_by'])}.")
+    say(f"   {emoji()}")
+    say("Break the seal sooner with:  fandalf close")
+    return 0
+
+
+def cmd_extend(args):
+    """The main chat's one extension: within reason, once per seal. Beyond it, only the Captain seals again."""
+    key, seals = whole_seals()
+    if not key or not args:
+        say("use: fandalf extend <part> [minutes]     (once per seal; at most half the estimate again, and never more than 30 minutes)")
+        return 1
+    part = args[0]
+    now = time.time()
+    s = next((x for x in seals if x["part"] == part and x.get("started")), None)
+    if not s or now - float(s["until"]) > GRACE:
+        say(f"{emoji()}Fandalf: {part} carries no seal that can be extended. Only the Captain can seal it:  fandalf seal {part} <minutes> what it is for")
+        return 1
+    if s.get("extended"):
+        log("extension refused", "", part, "", "already extended once")
+        notify(f"{emoji()}Fandalf: a second extension was asked for", f"\"{part}\" has had its one extension already. More time needs your seal:  fandalf seal {part} <minutes> what it is for")
+        say(f"{emoji()}YOU SHALL NOT PASS! {part} has had its one extension. Beyond that, only the Captain can seal again. She has been told.")
+        return 1
+    cap = max(1, min(EXTEND_CAP_MIN, int(float(s["minutes"]) // 2) or 1))
+    want = cap
+    if len(args) > 1 and args[1].isdigit():
+        want = max(1, min(int(args[1]), cap))
+    s["until"] = max(float(s["until"]), now) + want * 60
+    s["extended"] = True
+    save_seals(key, seals)
+    log("EXTENDED ONCE BY THE MAIN CHAT", "", part, "", f"{want} more minutes, until {clock(s['until'])}")
+    notify(f"{emoji()}Fandalf: {want} more minutes for \"{part}\"", f"The main chat gave its one extension. Passage on Fable now ends at {clock(s['until'])}. Any more needs your seal.")
+    say(f"{emoji()}Fandalf: {part} has {want} more minutes, until {clock(s['until'])}. That was its one extension; the Captain has been told. Beyond this, only she can seal again.")
+    return 0
+
+
+def cmd_close():
+    try:
+        write_private(SEALS, [])
+    except OSError:
+        pass
+    log("every seal broken")
+    say(f"{emoji()}Fandalf: every seal is broken. Fable shall not pass.")
+    return 0
+
+
+def cmd_status():
+    key, seals = whole_seals()
+    if not key:
+        say("Fandalf: no passphrase chosen yet, so Fable is refused for every part. Choose one with:  fandalf set")
+        return 0
+    now = time.time()
+    live = [s for s in seals if alive(s, now)]
+    if not live:
+        say(f"{emoji()}Fandalf: no part carries the Captain's seal. Parts cannot start on Fable. Grant passage with:  fandalf seal <part> <minutes> what it is for")
+        return 0
+    say(f"{emoji()}Fandalf: these carry the Captain's seal:")
+    for s in live:
+        who = "every part" if s["part"] == "all" else s["part"]
+        if s.get("started"):
+            left = max(0, int((float(s["until"]) - now) // 60))
+            when = f"{left} minutes left, until {clock(s['until'])}" + (" (extended once)" if s.get("extended") else "")
+        else:
+            when = f"{s['minutes']} minutes, not yet begun (lapses if unused by {clock(s['start_by'])})"
+        say(f"  {who}   {when}   for: {s.get('job', '')}")
+    return 0
+
+
+def cmd_log():
+    try:
+        with open(LOG, encoding="utf-8") as f:
+            for line in f.readlines()[-20:]:
+                say(line.rstrip("\n"))
+    except OSError:
+        say("Fandalf has not been asked anything yet.")
+    return 0
+
+
+def cmd_emoji(args):
+    if not args:
+        say(f"Fandalf's emoji is: {emoji().strip() or '(none chosen yet)'}     Choose one with:  fandalf emoji <symbol>")
+        return 0
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    with open(EMOJI, "w", encoding="utf-8") as f:
+        f.write(args[0].strip()[:8])
+    say(f"{emoji()}Fandalf's emoji is set.")
+    return 0
+
+
+def main():
+    a = sys.argv[1:]
+    c = a[0] if a else "status"
+    if c == "hook":
+        return hook()
+    if c == "set":
+        return cmd_set()
+    if c == "seal":
+        return cmd_seal(a[1:])
+    if c == "open":
+        return cmd_seal(["all"] + a[1:])
+    if c == "extend":
+        return cmd_extend(a[1:])
+    if c == "close":
+        return cmd_close()
+    if c == "status":
+        return cmd_status()
+    if c == "log":
+        return cmd_log()
+    if c == "emoji":
+        return cmd_emoji(a[1:])
+    say("use: fandalf status | fandalf seal <part> <minutes> [what it is for] | fandalf extend <part> | fandalf close | fandalf log | fandalf set | fandalf emoji <symbol>")
+    return 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:                         # a guard that crashes must not block ordinary work
+        log("fandalf error", type(e).__name__, str(e))
+        sys.exit(0 if (sys.argv[1:2] == ["hook"]) else 1)

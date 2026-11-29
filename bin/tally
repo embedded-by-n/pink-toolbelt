@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# TALLY : how many tokens each chat and each part used, by model, straight from the records. No part needed.
+#
+#   tally               today
+#   tally yesterday
+#   tally 2026-11-22    a day
+# Counts every model reply once, in the main chats and in the parts they started.
+import sys, os, json, glob, time, calendar, collections, re
+
+HOME = os.path.expanduser("~")
+ROOT = os.path.join(HOME, ".claude", "projects")
+PINK, OFF = "\033[38;5;213m", "\033[0m"
+
+
+def say(t):
+    print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
+
+
+def local_day(ts):
+    try:
+        return time.strftime("%Y-%m-%d", time.localtime(calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))))
+    except (ValueError, TypeError):
+        return ""
+
+
+def k(n):
+    return f"{n/1e6:.1f}M" if n >= 1e6 else (f"{n/1e3:.0f}k" if n >= 1e3 else str(n))
+
+
+def main():
+    arg = (sys.argv[1:] or ["today"])[0]
+    day = time.strftime("%Y-%m-%d") if arg == "today" else (time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)) if arg == "yesterday" else arg)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        say("use: tally | tally yesterday | tally 2026-11-22")
+        return 1
+    start = calendar.timegm(time.strptime(day, "%Y-%m-%d")) - 14 * 3600        # files touched around that day
+    rows = collections.defaultdict(lambda: collections.Counter())
+    names, seen = {}, set()
+    for path in glob.glob(os.path.join(ROOT, "**", "*.jsonl"), recursive=True):
+        try:
+            if os.path.getmtime(path) < start:
+                continue
+        except OSError:
+            continue
+        part = "/subagents/" in path or os.path.basename(path).startswith("agent-")
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"customTitle"' in line:
+                    m = re.search(r'"customTitle"\s*:\s*"([^"]{1,60})"', line)
+                    s = re.search(r'"sessionId"\s*:\s*"([^"]+)"', line)
+                    if m and s:
+                        names[s.group(1)[:8]] = m.group(1)
+                if '"usage"' not in line or '"type":"assistant"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if local_day(o.get("timestamp", "")) != day:
+                    continue
+                msg = o.get("message") or {}
+                mid = msg.get("id") or o.get("uuid")
+                if mid in seen:
+                    continue
+                seen.add(mid)
+                u = msg.get("usage") or {}
+                key = ((o.get("sessionId") or "")[:8], "parts" if (part or o.get("isSidechain")) else "chat", (msg.get("model") or "?").replace("claude-", ""))
+                r = rows[key]
+                r["in"] += u.get("input_tokens", 0); r["out"] += u.get("output_tokens", 0)
+                r["read"] += u.get("cache_read_input_tokens", 0); r["write"] += u.get("cache_creation_input_tokens", 0)
+                r["replies"] += 1
+    if not rows:
+        say(f"tally: nothing found for {day}.")
+        return 0
+    say(f"Tokens used on {day} (from the records on this laptop)")
+    say(f"  {'chat':<34} {'who':<6} {'model':<12} {'replies':>7} {'new in':>8} {'out':>8} {'re-read':>9} {'stored':>8}")
+    tot = collections.Counter()
+    for (sid, who, model), r in sorted(rows.items(), key=lambda x: -(x[1]["read"] + x[1]["write"] + x[1]["out"])):
+        label = (names.get(sid, "") + " " + sid).strip()[:34]
+        say(f"  {label:<34} {who:<6} {model:<12} {r['replies']:>7} {k(r['in']):>8} {k(r['out']):>8} {k(r['read']):>9} {k(r['write']):>8}")
+        for a in r:
+            tot[(model, a)] += r[a]
+    say("  By model:")
+    for model in sorted({m for m, _ in tot}):
+        say(f"    {model:<14} out {k(tot[(model, 'out')]):>7}   re-read {k(tot[(model, 're' + 'ad')]):>8}   stored {k(tot[(model, 'write')]):>7}   new in {k(tot[(model, 'in')]):>7}")
+    say("  're-read' is the chat reading itself again on each message (cheap per token, but it adds up in long chats).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

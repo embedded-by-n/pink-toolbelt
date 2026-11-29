@@ -1,0 +1,6 @@
+#!/bin/sh
+# next-item "text" : adds a line to open-items.md with the next free number, so no chat counts by hand.
+F="$HOME/GitHub/embedded-by-n/research-agents/open-items.md"; P='\033[38;5;213m'; O='\033[0m'
+[ -z "$1" ] && { printf "${P}Usage: next-item \"what it is (her words in quotes)\"${O}\n"; exit 1; }
+n=$(grep -oE '^(- )?\*\*[0-9]{3,4}\*\*|^[0-9]{3,4}\. ' "$F" | grep -oE '[0-9]+' | sort -n | tail -1); n=$((n+1))
+printf '\n- **%s** (%s): %s\n' "$n" "$(date '+%-d %b %Y')" "$*" >> "$F"; printf "${P}Added item %s${O}\n" "$n"

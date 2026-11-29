@@ -1,0 +1,26 @@
+.TH ROUNDABOUT 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
+.SH NAME
+roundabout \- steady turns in the browser, so chats and parts do not collide in it.
+.SH DESCRIPTION
+.nf
+Nina, 22 November 2026: "i want a round about system then! that means we can have a consistent flow,
+between the parts using the browser."
+
+  roundabout status      who is in the browser now, since when, and who is waiting
+  roundabout leave       the one who is in comes out now (anyone may run it for a chat that has finished)
+  roundabout turns       the line of cars: every part\(aqs planned browser turn, in order (status/roundabout\-turns.md)
+  roundabout log         who went in and came out, with times (status/roundabout\-log.md)
+  roundabout hook        (for the program, not for people) runs before every browser tool
+
+How it works: the program runs `roundabout hook` before each browser tool. Whoever uses the browser is
+"in". If another chat tries while the first is still active, it is told to give way and is put in the
+line. When the one who is in has been quiet for 3 minutes, or leaves, the next may enter.
+Second version (23 November 2026): the program also knows WHICH PART is in (Claude Code names the part
+to the check). One part at a time, across all chats: a second part is told to give way until the first
+part\(aqs run has finished, or it has been quiet for 3 minutes. A chat\(aqs own main session is never stopped
+by its own part. Entries and exits are written to the log, so a part\(aqs turn has a start time.
+.fi
+.SH SEE ALSO
+.BR toolbelt (1)
+.SH AUTHOR
+embedded\-by\-n

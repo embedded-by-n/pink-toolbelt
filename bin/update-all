@@ -1,0 +1,9 @@
+#!/bin/sh
+# update-all : system packages (pacman) AND flatpak apps (Proton etc.), then the audio check.
+# Nina, 29 Nov 2026: "can you help to remind me from now on to update both like that". You type your password; nothing is stored.
+pinkbanner UPDATE "system + flatpak + audio check"
+P='\033[38;5;213m'; O='\033[0m'
+printf "${P}1 of 3: system packages (pacman). A snapshot is taken first, so this can be rolled back.${O}\n"
+sudo pacman -Syu || { printf "${P}pacman stopped. Nothing else was run.${O}\n"; exit 1; }
+printf "${P}2 of 3: flatpak apps${O}\n"; flatpak update
+printf "${P}3 of 3: audio check${O}\n"; audio-check

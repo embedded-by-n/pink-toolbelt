@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""library-check [library.md] : for every quoted passage in the grant library, counts its words and checks
+it still appears WORD FOR WORD in the file its source line names (.md .txt .pdf .docx .odt). Reads only."""
+import re, sys, os, glob, zipfile, subprocess, html
+L = sys.argv[1] if len(sys.argv) > 1 else sorted(glob.glob(os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants/library/library_v*.md")))[-1]
+norm = lambda s: re.sub(r"\s+", " ", html.unescape(s)).strip().lower()
+cache = {}
+def text(p):
+    if p in cache: return cache[p]
+    t = ""
+    try:
+        if p.endswith(".pdf"): t = subprocess.run(["pdftotext", "-layout", p, "-"], capture_output=True, text=True).stdout
+        elif p.endswith((".docx", ".odt")):
+            z = zipfile.ZipFile(p); x = z.read("word/document.xml" if p.endswith(".docx") else "content.xml").decode()
+            t = re.sub(r"<[^>]+>", "", re.sub(r"</w:p>|</text:p>", "\n", x))
+        else: t = open(p, errors="ignore").read()
+    except Exception as e: t = None
+    cache[p] = norm(t) if t else None; return cache[p]
+lines = open(L).read().splitlines(); ok = bad = miss = 0; P, O = "\033[38;5;213m", "\033[0m"
+i = 0
+while i < len(lines):
+    if lines[i].startswith("> "):
+        q = []
+        while i < len(lines) and lines[i].startswith(">"): q.append(lines[i][1:].strip()); i += 1
+        quote = " ".join(q); src = next((l for l in lines[i:i+3] if "Source:" in l), "")
+        m = re.search(r"Source:\s*(~?/[^,]+?\.(?:md|txt|pdf|docx|odt))", src)
+        words = len(quote.split()); path = os.path.expanduser(m.group(1)) if m else None
+        body = text(path) if path and os.path.exists(path) else None
+        core = norm(re.sub(r"^\(excerpt\)\s*|\s*\(excerpt\)$", "", quote)).strip(' "')
+        if body is None: miss += 1; print(f"? {words:4} words  source not readable: {path or 'no path'}")
+        elif core in body or core.replace(" ", "") in body.replace(" ", ""): ok += 1
+        else: bad += 1; print(f"✗ {words:4} words  not found word for word: {quote[:70]}...")
+    else: i += 1
+print(f"{P}{L}\n{ok} match, {bad} do not match, {miss} source not readable{O}")

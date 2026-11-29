@@ -1,0 +1,20 @@
+.TH HANDOVER 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
+.SH NAME
+handover \- save this chat, then clear, then start again with the hand\-over note already read.
+.SH DESCRIPTION
+.nf
+Nina, 22 November 2026: "i also want to be able to automate the save session, clear and start again thingo"
+
+  handover save [name] copy the newest chat record to ~/Documents/claude\-conversation\-records/<date>/ (never over
+                       a copy) and give the chat a name, so /rename is never needed
+  handover note       say which hand\-over note is the newest
+  handover hook       (for the program, not for people) after /clear, hands the newest note to the new chat
+
+The whole routine is ONE line for her:  /handover . When it says so, she types /clear (the program lets only her type that).
+(/handover is a skill: the chat runs the move checklist, writes the note, saves and syncs. The program cannot
+ type /clear for her: that one line stays hers.)
+.fi
+.SH SEE ALSO
+.BR toolbelt (1)
+.SH AUTHOR
+embedded\-by\-n

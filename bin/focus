@@ -1,0 +1,32 @@
+#!/bin/sh
+# focus : Brain.fm focus music from YouTube, sound only, no browser. Nina, 29 Nov 2026.
+#   focus                 start           focus stop        stop
+#   focus louder | quieter               5% steps (gentle)  focus vol 40      set to 40%
+#   focus pause           pause/resume    focus next        next track
+#   focus matrix [pink|purple]           music + the matrix full screen (q or Esc to close the matrix)
+P='\033[38;5;213m'; O='\033[0m'; say(){ printf "${P}%s${O}\n" "$1"; }
+SOCK=/run/user/$(id -u)/focus.sock
+banner(){ pinkbanner FOCUS "welcome to focus, Nina   ♪  no browser, no ads"; printf "${P}%s${O}\n" \
+"  focus louder | quieter   gentle 5% steps     focus vol 40   exact level" \
+"  focus pause | next       pause / next track  focus matrix [pink]   the rain" \
+"  focus stop               quiet again         man focus      the full manual" \
+""; }
+running(){ pgrep -f "mpv --no-video --title=focus" >/dev/null; }
+sid(){ pactl list sink-inputs | awk '/^Sink Input #/{id=substr($3,2)} /application.name = "mpv"/{print id; exit}'; }
+ipc(){ [ -S "$SOCK" ] && python3 -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect('$SOCK');s.send((sys.argv[1]+'\n').encode())" "$1" 2>/dev/null; }
+start(){ running && { [ "$1" = quiet ] || say "Focus music is already playing. (focus stop to end it)"; return 0; }
+  command -v mpv >/dev/null && command -v yt-dlp >/dev/null || { say "Needs mpv and yt-dlp first: sudo pacman -Syu mpv yt-dlp"; exit 1; }
+  audio-check >/dev/null 2>&1
+  setsid -f mpv --no-video --title=focus --input-ipc-server="$SOCK" --loop-playlist "ytdl://ytsearch5:Brain.fm 30 minute focus" >/dev/null 2>&1
+  banner; say "  ▶ playing: Brain.fm focus music (sound only)"; }
+case "$1" in
+  "") start ;;
+  stop) pkill -f "mpv --no-video --title=focus" && say "Focus music stopped." ;;
+  louder|up) i=$(sid); [ -n "$i" ] && pactl set-sink-input-volume "$i" +5% && say "A little louder." ;;
+  quieter|down) i=$(sid); [ -n "$i" ] && pactl set-sink-input-volume "$i" -5% && say "A little quieter." ;;
+  vol) i=$(sid); [ -n "$i" ] && [ -n "$2" ] && pactl set-sink-input-volume "$i" "$2%" && say "Volume $2%." ;;
+  pause) ipc "cycle pause" && say "Paused / playing." || say "Pause works after the next 'focus stop' then 'focus'." ;;
+  next) ipc "playlist-next" && say "Next track." || say "Next works after the next 'focus stop' then 'focus'." ;;
+  matrix) start quiet; setsid -f alacritty -o 'window.startup_mode="Fullscreen"' -o 'colors.primary.background="#000000"' -e matrix "${2:-green}" >/dev/null 2>&1 ;;
+  *) sed -n 2,6p "$0" | sed 's/^# //' ;;
+esac

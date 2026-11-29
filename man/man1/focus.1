@@ -1,0 +1,55 @@
+.\" HANDMADE
+.TH FOCUS 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
+.SH NAME
+focus \- Brain.fm focus music from YouTube, sound only, no browser
+.SH SYNOPSIS
+.B focus
+[\fBstop\fR | \fBlouder\fR | \fBquieter\fR | \fBvol\fR \fIN\fR | \fBpause\fR | \fBnext\fR | \fBmatrix\fR [\fIgreen\fR|\fIpink\fR|\fIpurple\fR]]
+.SH DESCRIPTION
+.B focus
+finds Brain.fm's 30 minute focus tracks on YouTube with
+.BR yt-dlp (1)
+and plays them with
+.BR mpv (1)
+with no video and no window. It loops through five tracks. Before it starts it runs
+.B audio-check
+so the headphones stay in music mode and the laptop microphone is the one in use.
+.SH COMMANDS
+.TP
+.B focus
+Start the music and show the welcome screen. If it is already playing, it says so and does nothing.
+.TP
+.B focus stop
+Stop the music.
+.TP
+.BR "focus louder" ", " "focus quieter"
+Turn the music up or down by 5%. Only the music changes, not the rest of the laptop. Small steps on purpose, so nothing jumps.
+.TP
+.BI "focus vol " N
+Set the music to N percent (for example \fBfocus vol 40\fR).
+.TP
+.B focus pause
+Pause, or play again.
+.TP
+.B focus next
+Skip to the next track.
+.TP
+.BI "focus matrix " [colour]
+Start the music if needed and open the digital rain full screen. Colour is \fBgreen\fR (default), \fBpink\fR or \fBpurple\fR. Press \fBq\fR or \fBEsc\fR to close the rain; the music keeps going.
+.SH FILES
+.TP
+.I /run/user/1000/focus.sock
+the little door the script uses to tell mpv to pause or skip.
+.TP
+.I ~/GitHub/embedded-by-n/research-agents/tools/toolbelt/focus
+the script itself.
+.SH NOTES
+Needs \fBmpv\fR and \fByt-dlp\fR (official Arch packages). If YouTube changes and it stops working, update first:
+.B update-all
+\&.
+.SH SEE ALSO
+.BR matrix (1),
+.BR audio-check ,
+.BR toolbelt
+.SH AUTHOR
+embedded\-by\-n. Made for Nina, 29 November 2026.
