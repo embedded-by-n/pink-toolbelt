@@ -20,7 +20,7 @@ printf "${P}%s${O}\n" \
 "  showpic <picture> \"question\"          a picture in the corner of your screen, with a box to type your answer" \
 "  update-all                             system packages AND flatpak apps, then the audio check" \
 "  audio-check                            headphones in music mode, laptop mic in use, volume kept" \
-"  focus | stop | louder | quieter | vol 40 | pause | next | matrix [pink]   Brain.fm, sound only; matrix = the rain full screen" \
+"  focus | stop | louder | quieter | vol 40 | save | pause | next | matrix [pink]   Brain.fm, sound only" \
 "  matrix [green|pink|purple]             digital rain in the terminal (q or Esc to leave)" \
 "  say-it [file]                          talk, press Enter: your words saved word for word (summer list by default)" \
 "  next-item \"text\"                     adds to open-items.md with the next number" \

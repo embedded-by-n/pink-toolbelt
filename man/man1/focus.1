@@ -4,7 +4,7 @@
 focus \- Brain.fm focus music from YouTube, sound only, no browser
 .SH SYNOPSIS
 .B focus
-[\fBstop\fR | \fBlouder\fR | \fBquieter\fR | \fBvol\fR \fIN\fR | \fBpause\fR | \fBnext\fR | \fBmatrix\fR [\fIgreen\fR|\fIpink\fR|\fIpurple\fR]]
+[\fBstop\fR | \fBlouder\fR | \fBquieter\fR | \fBvol\fR \fIN\fR | \fBsave\fR | \fBpause\fR | \fBnext\fR | \fBmatrix\fR [\fIgreen\fR|\fIpink\fR|\fIpurple\fR]]
 .SH DESCRIPTION
 .B focus
 finds Brain.fm's 30 minute focus tracks on YouTube with
@@ -27,6 +27,9 @@ Turn the music up or down by 5%. Only the music changes, not the rest of the lap
 .TP
 .BI "focus vol " N
 Set the music to N percent (for example \fBfocus vol 40\fR).
+.TP
+.B focus save
+Keep the music's volume right now as your preset. Every time focus starts, it begins paused, sets your preset, then plays, so there is no jump in your ears. Saved in \fI~/.config/focus-volume\fR.
 .TP
 .B focus pause
 Pause, or play again.
