@@ -1,6 +1,12 @@
 #!/bin/sh
 # TOOLBELT : your small programs, all pink. They do the counting, copying and checking so that no part has to.
 # embedded-by-n, 22 November 2026: "like we make a toolbelt. (all the tools should be pink btw)"
+IDEAS="$HOME/GitHub/embedded-by-n/research-agents/tools/toolbelt/ideas.md"
+case "$1" in
+  ideas) pinkbanner IDEAS "things to build next"; grep '^- ' "$IDEAS" | sed 's/^- //' | nl -w2 -s'. ' | sed "s/^/  /" | while IFS= read -r l; do printf '\033[38;5;213m%s\033[0m\n' "$l"; done; exit 0 ;;
+  add) shift; [ -z "$*" ] && { echo "toolbelt add \"your idea\""; exit 1; }; printf -- '- %s\n' "$*" >> "$IDEAS"; printf '\033[38;5;213mAdded to the ideas list.\033[0m\n'; exit 0 ;;
+  built) shift; grep -n -i -- "$*" "$IDEAS" | head -1 | cut -d: -f1 | xargs -r -I{} sed -i '{}d' "$IDEAS"; printf '\033[38;5;213mTaken off the ideas list (it is built!).\033[0m\n'; exit 0 ;;
+esac
 pinkbanner TOOLBELT "your small programs, all pink. no tokens."
 P='\033[38;5;213m'; O='\033[0m'
 printf "${P}%s${O}\n" \
@@ -38,3 +44,6 @@ printf "${P}%s${O}\n" \
 "  pinkbanner \"WORD\" [line]               big pink letters" \
 "  toolbelt                               this list" \
 "" \
+
+printf '\033[38;5;213m  Ideas to build next (toolbelt ideas | toolbelt add "idea" | toolbelt built "name"):\033[0m\n'
+grep '^- ' "$IDEAS" | shuf -n 3 | cut -c1-110 | sed 's/^/   /' | while IFS= read -r l; do printf '\033[2m%s\033[0m\n' "$l"; done
