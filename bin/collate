@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# COLLATE : all of Nina's own words, whole, with counts. No part reads or copies anything: a program does.
-# Nina, 22 November 2026: "i want it to talk all my words and put them you know together and collated
+# COLLATE : all of your own words, whole, with counts. No part reads or copies anything: a program does.
+# embedded-by-n, 22 November 2026: "i want it to talk all my words and put them you know together and collated
 # right. not cherry picking what i said."  ...  "Everything, in one place"  ...  "locally".
 #
 #   collate            read every session record on this laptop and write her words, day by day
@@ -11,7 +11,6 @@
 #   COUNTS.md            what went in and where every item ended up: kept + set aside + held back + empty + seen twice
 #   set-aside.md         things in the records that are not her words (programs, parts, pasted notices): where, not thrown away
 #   held-back.md         where a line that reads as a password or access code sits; the text itself is not copied
-# Nothing is selected, shortened or reworded.
 import os, sys, re, json, glob, time, collections
 
 HOME = os.path.expanduser("~")

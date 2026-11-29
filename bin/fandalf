@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # FANDALF : "YOU SHALL NOT PASS!"
-# Nina, 23 November 2026: "I also want FANDALF who says 'YOU SHAL NOT PASS!" and is just a little
+# embedded-by-n, 23 November 2026: "I also want FANDALF who says 'YOU SHAL NOT PASS!" and is just a little
 # script which blocks use of fable without my permission."
 # The same night: "i also want fandalf to have an emoji and an algedonic, if someone tries to, it is
 # sent to me as a notification. i want to use some kind of analogy too, like in systems of passage and
@@ -12,7 +12,7 @@
 #
 # What it does: the program (Claude Code) runs `fandalf hook` before any part is started. A part that
 # would run on Fable passes only if it carries the Captain's seal. Without one it is turned back, and
-# Nina gets a notification at once (the algedonic). Everything not on Fable passes untouched.
+# You get a notification at once (the algedonic). Everything not on Fable passes untouched.
 #
 # The seal carries the part's own estimate of its time. The clock starts when the part first passes
 # the gate (its turn), not when the seal is given. If the time runs over, the main chat may give more
@@ -35,7 +35,7 @@
 #
 # Honest limits: Fandalf stands at the gate. He decides whether a part may START on Fable; he cannot
 # stop a part that is already running when its time runs out. And this stops slips, such as a part's
-# file or an old note asking for Fable; it is not a vault: it runs as Nina's own user. The passphrase
+# file or an old note asking for Fable; it is not a vault: it runs as your own user. The passphrase
 # is never typed into a chat and never stored; only a salted scrypt hash is kept in ~/.claude/fandalf/.
 import sys, os, json, time, hashlib, hmac, re, subprocess, getpass
 
@@ -46,7 +46,7 @@ AGENTS = os.path.join(HOME, ".claude", "agents")
 ALERTS = os.path.join(HOME, "GitHub", "embedded-by-n", "research-agents", "alerts")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
 GUARDED = ("fable", "mythos")          # model names that need the Captain's seal
-TITLES = ("I, Queen Nicola,", "Intergalactic Elven Queen of the Planet Audh,", "Feminventor of the Fifteen Realms of Is and Ought,",
+TITLES = ("I, the Queen,", "Intergalactic Elven Queen of the Planet Audh,", "Feminventor of the Fifteen Realms of Is and Ought,",
           "and Creator of Heavenly Sine,")                       # her titles, in her words, 23 November 2026
 DECREE = "do hereby decree that this part of my intergalactic Queendomme is to be granted passage."
 # Her decree. "Queendomme" is her own spelling. She took out "a representative of me": "just to be granted passage".
@@ -194,7 +194,7 @@ def notify(title, body):
 
 
 def algedonic(kind, model, how, session):
-    """Tell Nina at once that a part was turned back: a desktop notification, and a line in the alerts folder."""
+    """Tell you at once that a part was turned back: a desktop notification, and a line in the alerts folder."""
     told = load(TOLD) or {}
     k, now = f"{session}|{kind}", time.time()
     if now - float(told.get(k, 0)) < QUIET:
@@ -214,7 +214,7 @@ def algedonic(kind, model, how, session):
         if os.path.isdir(ALERTS):
             name = time.strftime("%Y-%m-%d-%H%M") + f"-fandalf-turned-back-{re.sub(r'[^A-Za-z0-9_.-]', '-', kind)}.md"
             with open(os.path.join(ALERTS, name), "w", encoding="utf-8") as f:
-                f.write(f"WARNING FOR NINA: {title}\n\n{time.strftime('%A %d %B %Y, %H:%M')} (laptop clock). {body}\n\n"
+                f.write(f"WARNING FOR YOU: {title}\n\n{time.strftime('%A %d %B %Y, %H:%M')} (laptop clock). {body}\n\n"
                         f"How Fandalf knew it was Fable: {how} ({model}). Nothing was started and nothing was spent.\n")
             with open(os.path.join(ALERTS, "LOG.md"), "a", encoding="utf-8") as f:
                 f.write(f"- {time.strftime('%Y-%m-%d %H:%M')} | fandalf | The part \"{kind}\" tried to start on Fable without her seal and was turned back. | {name}\n")
@@ -252,10 +252,10 @@ def hook():
     log("YOU SHALL NOT PASS", session, kind, model, how)
     algedonic(kind, model, how, session)
     reason = (f"{emoji()}FANDALF: YOU SHALL NOT PASS! This part ({kind}) would run on Fable ({model}; {how}) "
-              "and it carries no live seal from the Captain. Nina is the Captain, Captain Hall of the Starship Enterprise: "
+              "and it carries no live seal from the Captain. you are the Captain, the Captain of the Starship Enterprise: "
               "only she can decree that a part is to be granted passage. She has been told of this attempt. "
               "Start the part on opus instead, by naming model \"opus\" in the launch. If the job truly needs Fable, "
-              "tell Nina what it is for, how many minutes the part estimates and about how many tokens; "
+              "tell you what it is for, how many minutes the part estimates and about how many tokens; "
               f"she grants passage herself with: fandalf seal {kind} <minutes> what it is for. "
               "If a seal's time has just run out, the main chat may ask once for a little more: fandalf extend "
               f"{kind}. Beyond that, only she can seal again. Do not try another way round.")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""matrix [green|pink|purple] : digital rain in the terminal. q or Esc to leave. Nina, 29 Nov 2026: "focus matrix"."""
+"""matrix [green|pink|purple] : digital rain in the terminal. q or Esc to leave. embedded-by-n, 29 Nov 2026: "focus matrix"."""
 import curses, random, sys, time
 COL = {"green": curses.COLOR_GREEN, "pink": curses.COLOR_MAGENTA, "purple": curses.COLOR_MAGENTA}
 CH = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789Z:.=*+-<>"

@@ -66,6 +66,10 @@ Made on Arch Linux (CachyOS) with PipeWire and the niri window manager. Some too
 
 Paths point at my own folders, so change them to yours.
 
+## Use at your own risk
+
+These tools are shared as they are, with no promises. They were made for one laptop. Read a script before you run it. Whatever happens when you use them is your own responsibility, not mine. See [LICENSE](LICENSE) (MIT).
+
 ## Author
 
 embedded-by-n

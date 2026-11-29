@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# SHOWPIC : show Nina a picture in the corner of the screen she is on, with a box to type her answer into.
-# Nina, 23 November 2026: "please close the pictures you show me after i approve them to avoid a log. can we write
+# SHOWPIC : show you a picture in the corner of the screen she is on, with a box to type her answer into.
+# embedded-by-n, 23 November 2026: "please close the pictures you show me after i approve them to avoid a log. can we write
 # a script for that?" and then: "i also hate when you pop it up and suddenly my cursor changes. can you please make
 # the pic pop up in the corner of the screen i am currently on with a chat i can tyoe intoand then it closes so i
 # can go back to what i am doing with disturbed."
@@ -54,7 +54,7 @@ def main():
     if was is not None:
         subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(was)], capture_output=True, timeout=5)
     mins = int((time.time() - started) // 60)
-    print(f"Nina's answer: {answer}" if answer else f"(closed without an answer, after {mins} min)")
+    print(f"your answer: {answer}" if answer else f"(closed without an answer, after {mins} min)")
     return 0
 
 

@@ -1,6 +1,6 @@
 #!/bin/sh
-# TOOLBELT : Nina's small programs, all pink. They do the counting, copying and checking so that no part has to.
-# Nina, 22 November 2026: "like we make a toolbelt. (all the tools should be pink btw)"
+# TOOLBELT : your small programs, all pink. They do the counting, copying and checking so that no part has to.
+# embedded-by-n, 22 November 2026: "like we make a toolbelt. (all the tools should be pink btw)"
 pinkbanner TOOLBELT "your small programs, all pink. no tokens."
 P='\033[38;5;213m'; O='\033[0m'
 printf "${P}%s${O}\n" \

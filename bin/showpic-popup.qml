@@ -1,5 +1,5 @@
-// SHOWPIC POP-UP : a picture in the corner of the screen Nina is on, with a box she can type her answer into.
-// Nina, 23 November 2026: "can you please make the pic pop up in the corner of the screen i am currently on with
+// SHOWPIC POP-UP : a picture in the corner of the screen you are on, with a box she can type her answer into.
+// embedded-by-n, 23 November 2026: "can you please make the pic pop up in the corner of the screen i am currently on with
 // a chat i can tyoe intoand then it closes so i can go back to what i am doing with disturbed."
 // It does not take the keyboard by itself (her cursor stays where it is). Click the box to type; Enter sends and
 // closes; Esc closes without an answer. Run by `showpic`, not by hand.

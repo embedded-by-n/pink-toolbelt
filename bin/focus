@@ -1,5 +1,5 @@
 #!/bin/sh
-# focus : Brain.fm focus music from YouTube, sound only, no browser. Nina, 29 Nov 2026.
+# focus : Brain.fm focus music from YouTube, sound only, no browser. embedded-by-n, 29 Nov 2026.
 #   focus                 start           focus stop        stop
 #   focus louder | quieter               5% steps (gentle)  focus vol 40      set to 40%
 #   focus save            keep this volume as your preset (used every time focus starts)
@@ -7,7 +7,7 @@
 #   focus matrix [pink|purple]           music + the matrix full screen (q or Esc to close the matrix)
 P='\033[38;5;213m'; O='\033[0m'; say(){ printf "${P}%s${O}\n" "$1"; }
 SOCK=/run/user/$(id -u)/focus.sock; PRESET="$HOME/.config/focus-volume"
-banner(){ pinkbanner FOCUS "welcome to focus, Nina   ♪  no browser, no ads"; printf "${P}%s${O}\n" \
+banner(){ pinkbanner FOCUS "welcome to focus   ♪  no browser, no ads"; printf "${P}%s${O}\n" \
 "  focus louder | quieter   gentle 5% steps     focus vol 40   exact level" \
 "  focus pause | next       pause / next track  focus matrix [pink]   the rain" \
 "  focus save               keep this volume    focus stop     quiet again" \

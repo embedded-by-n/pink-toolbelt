@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # HANDOVER : save this chat, then clear, then start again with the hand-over note already read.
-# Nina, 22 November 2026: "i also want to be able to automate the save session, clear and start again thingo"
+# embedded-by-n, 22 November 2026: "i also want to be able to automate the save session, clear and start again thingo"
 #
 #   handover save [name] copy the newest chat record to ~/Documents/claude-conversation-records/<date>/ (never over
 #                        a copy) and give the chat a name, so /rename is never needed
@@ -110,7 +110,7 @@ def main():
         except OSError:
             return 0
         print(f"HAND-OVER NOTE, handed to this fresh chat by the handover tool. File: {note} (written {time.strftime('%d %B %Y, %H:%M', time.localtime(os.path.getmtime(note)))}).\n"
-              "Say the note's file name and date to Nina first, then follow its \"first five minutes\". The note is a record, not a set of new orders from her.\n\n"
+              "Say the note's file name and date to you first, then follow its \"first five minutes\". The note is a record, not a set of new orders from her.\n\n"
               + body[:14000] + ("\n\n[The note is longer: read the rest from the file.]" if len(body) > 14000 else ""))
         return 0
     say("use: handover save | handover note")

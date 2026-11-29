@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """what-it-needs : reads the 🧝 Email Elves' grant requirements.md files and writes ONE new dated table
 (grants/what-it-needs_<date>.csv) with: can apply, status, closes, documents, word limits, AI rule.
-Never changes the tracker or any older file. Nina, 28 Nov 2026: "everything" (item 392)."""
+Never changes the tracker or any older file. embedded-by-n, 28 Nov 2026: "everything" (item 392)."""
 import re, glob, os, csv, datetime
 A = os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants/applications")
 OUT = os.path.expanduser(f"~/GitHub/embedded-by-n/research-agents/grants/what-it-needs_{datetime.date.today()}.csv")
@@ -14,7 +14,7 @@ for f in sorted(glob.glob(A + "/*/requirements.md"), key=lambda p: int(re.match(
     t = open(f).read(); d = os.path.basename(os.path.dirname(f))
     sub = sec(t, "What to submit")
     limits = sorted({int(n.replace(",", "")) for n in re.findall(r"(\d[\d,]*)\s*words", sub, re.I)})
-    can = sec(t, "Can Nina apply"); ai = sec(t, "Rules about AI")
+    can = sec(t, r"Can \w+ apply"); ai = sec(t, "Rules about AI")
     rows.append({"#": d.split("-")[0], "folder": d, "title": t.splitlines()[0].lstrip("# ").strip(),
         "can apply": (can.split()[0].rstrip(":.,") if can else ""), "status": sec(t, "Status now")[:160],
         "key dates": sec(t, "Key dates")[:200], "documents needed": sec(t, "Documents needed")[:400],

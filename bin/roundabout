@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ROUNDABOUT : steady turns in the browser, so chats and parts do not collide in it.
-# Nina, 22 November 2026: "i want a round about system then! that means we can have a consistent flow,
+# embedded-by-n, 22 November 2026: "i want a round about system then! that means we can have a consistent flow,
 # between the parts using the browser."
 #
 #   roundabout status      who is in the browser now, since when, and who is waiting
@@ -31,7 +31,7 @@ PARTS = {"course-reader": "🍎 Course Reader", "reference-checker": "🧐 Refer
          "tab-fairy": "the tab fairy", "autoethnographer": "🎬 Alex", "download-part": "the download part", "general-purpose": "a helper"}
 
 
-# Only these parts may use the browser (Nina's tick, 23 November 2026, open item 274: "Browser reading to the parts":
+# Only these parts may use the browser (your tick, 23 November 2026, open item 274: "Browser reading to the parts":
 # browser reading goes to the parts made for it, never a general-purpose helper). A chat's main session is not stopped.
 BROWSER_PARTS = {"course-reader", "reference-checker", "librarian", "bookshelf-scout", "email-elf", "accountant",
                  "tab-fairy", "autoethnographer", "download-part"}
@@ -119,7 +119,7 @@ def hook():
     if aid and d.get("agent_type") not in BROWSER_PARTS:
         reason = (f"THE ROUNDABOUT: no entry. {part or 'This helper'} is not one of the browser parts. Browser reading goes to "
                   "🍎 Course Reader or 🦉 Librarian (or the other parts made for it), never a general-purpose helper "
-                  "(Nina, 23 November 2026). Hand the reading back to the main session to give to the right part.")
+                  "(embedded-by-n, 23 November 2026). Hand the reading back to the main session to give to the right part.")
         log(f"turned away: {part or 'a helper'} (not a browser part)")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
         return 0
@@ -139,7 +139,7 @@ def hook():
         place = [(w["sid"], w.get("aid")) for w in s["line"]].index((sid, aid)) + 1
         reason = (f"THE ROUNDABOUT: give way. {who(cur)} is in the browser (last used {int(now - cur['last'])} seconds ago). "
                   f"You are number {place} in the line. Do not wait idle and do not open another window: work from your own lists, "
-                  "and try the browser again in a few minutes. If that chat has finished, Nina or it can free the browser with: roundabout leave")
+                  "and try the browser again in a few minutes. If that chat has finished, you or it can free the browser with: roundabout leave")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
         return 0
     if not cur:

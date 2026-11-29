@@ -1,6 +1,6 @@
 #!/bin/sh
-# audio-check : keeps Nina's Sony headphones in music mode, the laptop mic in use, and the volume where it was.
-# Nina, 29 Nov 2026: "this kind of friction is very distressing for me." Quiet: changes nothing that is already right.
+# audio-check : keeps your Sony headphones in music mode, the laptop mic in use, and the volume where it was.
+# embedded-by-n, 29 Nov 2026: "this kind of friction is very distressing for me." Quiet: changes nothing that is already right.
 P='\033[38;5;213m'; O='\033[0m'; say(){ printf "${P}%s${O}\n" "$1"; }
 CARD=$(pactl list cards short 2>/dev/null | awk '/bluez_card/{print $2; exit}'); MAC=$(echo "${CARD#bluez_card.}" | tr _ :); KEEP="$HOME/.config/audio-check-volume"
 prof=$(pactl list cards 2>/dev/null | sed -n "/$CARD/,\$p" | grep -m1 "Active Profile" | awk '{print $3}')
