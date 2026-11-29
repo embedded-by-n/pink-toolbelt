@@ -143,13 +143,6 @@ row "audio-check" \
 row "say-it [file]" \
     "talk, press Enter: your words saved word for word"
 
-    "one calm page: the next small thing in each part of life"
-    "file receipts by date and kind (tax, ndis, home, work)"
-    "recipes, shopping list, protein counted"
-    "who, what, and who is waiting on whom"
-    "recording session: when to leave, and a calendar file"
-    "make it or buy it, compared fairly"
-    "medication, cats, cleaning, fish, home: gentle day counts"
 
 heading "GRANTS"
 row "grant-next [n]" \

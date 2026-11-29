@@ -52,8 +52,8 @@ TOOLS = """
     fandalf roundabout collate spiral piewheel wordcount linkcheck tally
     chats handover showpic toolbelt update-all audio-check focus matrix
     say-it next-item what-it-needs library-check make-manpages pinkbanner
-    seecode grant-pack grant-next doc-ready   meals
-       home-care
+    seecode grant-pack grant-next doc-ready   
+       
 """.split()
 
 MAN_DIR = os.path.expanduser("~/.local/share/man/man1")
