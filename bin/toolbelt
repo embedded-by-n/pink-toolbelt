@@ -86,8 +86,9 @@ esac
   && pinkbanner TOOLBELT | sed '$d'
 
 # The toolbelt's motto, in French like the soiree's title (her ask, 29 Nov).
-printf '\033[38;5;213m      ♥ Autonomie. Agentivité. Dignité. Réparabilité. ♥\033[0m\n'
-printf '\033[97m        autonomy, agency, dignity, repairability\033[0m\n'
+printf '\033[38;5;213m      ♥ Autonomie. Agentivité. Dignité. Vie privée.\033[0m\n'
+printf '\033[38;5;213m        Réparabilité. Structure. Amour. ♥\033[0m\n'
+printf '\033[97m        autonomy, agency, dignity, privacy, repairability, structure, love\033[0m\n'
 
 # Screen width (at most 140) and the width of the command column.
 W=$(tput cols 2>/dev/null || echo 100)
@@ -148,6 +149,7 @@ row "say-it [file]" \
     "who, what, and who is waiting on whom"
     "recording session: when to leave, and a calendar file"
     "make it or buy it, compared fairly"
+    "medication, cats, cleaning, fish, home: gentle day counts"
 
 heading "GRANTS"
 row "grant-next [n]" \

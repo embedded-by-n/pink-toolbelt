@@ -11,8 +11,8 @@
 
 # the pink toolbelt ♥
 
-**Autonomie. Agentivité. Dignité. Réparabilité.**  
-*autonomy, agency, dignity, repairability*
+**Autonomie. Agentivité. Dignité. Vie privée. Réparabilité. Structure. Amour.**  
+*autonomy, agency, dignity, privacy, repairability, structure, love*
 
 Small terminal programs by **embedded-by-n**. They do the counting, copying, checking and playing, so nothing heavier has to. Every tool is pink, has an old skool man page, and the ones you start yourself greet you with a banner.
 
