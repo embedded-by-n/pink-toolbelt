@@ -1,16 +1,82 @@
 #!/usr/bin/env bash
-# say-it [file] : talk; press Enter when done. Your words are turned into text on this laptop (Whisper, offline)
-# and added WORD FOR WORD, with the date and time, to the end of the file. The audio is deleted.
-# Default file: the summer list. Uses the laptop mic, so the headphones are left alone.
+#
+# say-it
+#   Talk; press Enter when done. Your words are turned into text on this
+#   laptop (Whisper, offline) and added WORD FOR WORD, with the date and time,
+#   to the end of the file. The audio is deleted. Uses the laptop mic, so the
+#   headphones are left alone.
+#
+# Usage
+#   say-it                 talk, saved to the summer list
+#   say-it <file>          talk, saved to the end of <file>
+#   say-it --help          this help
+#
+# By embedded-by-n, 29 November 2026.
+
 set -uo pipefail
-F="${1:-$HOME/GitHub/embedded-by-n/research-agents/summer-2026-27/her-words.md}"; P='\033[38;5;213m'; O='\033[0m'
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+P='\033[38;5;213m'
+W='\033[97m'
+O='\033[0m'
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] || [ "${1:-}" = "help" ]
+then
+  ex() { printf "${P}  %s${O}\n${W}    %s${O}\n" "$1" "$2"; }
+  printf "${P}say-it ♥${O}\n"
+  printf "${W}  Talk, and your words are saved word for word in a file.${O}\n\n"
+  ex "Talk, saved to the summer list:"   "say-it"
+  ex "Talk, saved to another file:"      "say-it notes.md"
+  ex "Finish talking:"                   "press Enter"
+  printf "\n${P}  More:${O} ${W}man say-it${O}\n"
+  exit 0
+fi
+
+
+# ── Where the words go ───────────────────────────────────────────────────────
+
+# Default file: the summer list.
+F="${1:-$HOME/GitHub/embedded-by-n/research-agents/summer-2026-27/her-words.md}"
+
 pinkbanner "SAY IT" "talk; your words saved word for word"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+# A scratch folder for the recording, removed when the tool ends.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+
+# ── Record until Enter ───────────────────────────────────────────────────────
+
 printf "${P}Listening. Press Enter when you are done.${O}\n"
-pw-record --rate 16000 --channels 1 "$tmp/you.wav" & r=$!; read -r _; kill $r 2>/dev/null; wait $r 2>/dev/null
+pw-record --rate 16000 --channels 1 "$tmp/you.wav" &
+r=$!
+read -r _
+kill $r 2>/dev/null
+wait $r 2>/dev/null
+
+
+# ── Turn the sound into text, on this laptop ─────────────────────────────────
+
 printf "${P}Turning it into text...${O}\n"
-"$HOME/whisper-env/bin/whisper" "$tmp/you.wav" --model base --language en --fp16 False --output_format txt --output_dir "$tmp" >/dev/null 2>&1
+"$HOME/whisper-env/bin/whisper" "$tmp/you.wav" --model base --language en \
+  --fp16 False --output_format txt --output_dir "$tmp" >/dev/null 2>&1
+
+# Join the lines into one, with single spaces.
 t="$(tr '\n' ' ' < "$tmp/you.txt" | sed 's/  */ /g;s/^ //;s/ $//')"
-[ -z "$t" ] && { printf "${P}I heard nothing. Nothing was saved.${O}\n"; exit 0; }
-printf '\n**%s** (said aloud, Whisper text): "%s"\n' "$(date '+%-d %b %Y %H:%M')" "$t" >> "$F"
+
+if [ -z "$t" ]; then
+  printf "${P}I heard nothing. Nothing was saved.${O}\n"
+  exit 0
+fi
+
+
+# ── Save the words, with the date and time ───────────────────────────────────
+
+printf '\n**%s** (said aloud, Whisper text): "%s"\n' \
+  "$(date '+%-d %b %Y %H:%M')" "$t" >> "$F"
 printf "${P}Saved to %s:${O}\n%s\n" "$F" "$t"

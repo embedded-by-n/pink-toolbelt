@@ -1,10 +1,19 @@
 .TH SAY-IT 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-say\-it \- talk; press Enter when done. Your words are turned into text on this laptop (Whisper, offline)
+say\-it \- Talk; press Enter when done. Your words are turned into text on this laptop (Whisper, offline) and added WORD FOR WORD, with the date and time, to the end of the file. The audio is deleted. Uses the laptop mic, so the headphones are left alone.
 .SH DESCRIPTION
 .nf
-and added WORD FOR WORD, with the date and time, to the end of the file. The audio is deleted.
-Default file: the summer list. Uses the laptop mic, so the headphones are left alone.
+  Talk; press Enter when done. Your words are turned into text on this
+  laptop (Whisper, offline) and added WORD FOR WORD, with the date and time,
+  to the end of the file. The audio is deleted. Uses the laptop mic, so the
+  headphones are left alone.
+
+Usage
+  say\-it                 talk, saved to the summer list
+  say\-it <file>          talk, saved to the end of <file>
+  say\-it \-\-help          this help
+
+By embedded\-by\-n, 29 November 2026.
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

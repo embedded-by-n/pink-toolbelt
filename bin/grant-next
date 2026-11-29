@@ -1,27 +1,116 @@
 #!/usr/bin/env python3
-"""grant-next [n] : the grants closing soonest that you can apply for, each with what it needs. Default 3. By embedded-by-n.
-Reads the newest local tracker copy and the newest what-it-needs table. Changes nothing."""
-import csv, glob, os, sys, datetime, re
-G = os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants")
-n = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 3
-tr = sorted(glob.glob(G + "/grant-tracker_local-copy_*.csv"), key=os.path.getmtime)[-1]
-wn = sorted(glob.glob(G + "/what-it-needs_*.csv"), key=os.path.getmtime)
-need = {r["#"]: r for r in csv.DictReader(open(wn[-1]))} if wn else {}
-today = datetime.date.today(); P, W, O = "\033[38;5;213m", "\033[1m", "\033[0m"; rows = []
-for r in csv.DictReader(open(tr)):
-    if r["Status"] in ("Not eligible", "Received") or r["Fit"] == "Low": continue
-    try: d = datetime.date.fromisoformat(r["Next key date"][:10])
-    except ValueError: continue
-    if d < today: continue
-    k = str(int(float(r["#"]))); w = need.get(k, {})
-    if w.get("can apply", "").lower().startswith("no"): continue
-    rows.append((d, r, w))
-rows.sort(key=lambda x: x[0])
-print(f"{P}The next {n} you can go for (from {os.path.basename(tr)}){O}\n")
-for d, r, w in rows[:n]:
-    print(f"{P}{W}{r['Grant']}{O}{P}  ({r['Fit']} fit, {r['Amount'][:40]}){O}")
-    print(f"  key date {d:%a %-d %b} ({(d - today).days} days)   status: {r['Status']}")
-    if w.get("documents needed"): print(f"  needs: {w['documents needed'][:220]}")
-    if w.get("word limits"): print(f"  word limits: {w['word limits']}")
-    if w.get("AI rule") and w["AI rule"] != "not stated": print(f"  AI rule: {w['AI rule'][:160]}")
-    print(f"  next step: {r['Next step'][:160]}\n")
+"""grant-next : the grants closing soonest that you can apply for.
+Shows each one with what it needs. Reads the newest local tracker copy
+and the newest what-it-needs table. Changes nothing.
+
+Usage
+  grant-next            the next 3
+  grant-next 5          the next 5
+  grant-next --help     this help
+
+By embedded-by-n, 29 November 2026.
+"""
+import csv
+import datetime
+import glob
+import os
+import shutil
+import sys
+import textwrap
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+BOLD = "\033[1m"
+END = "\033[0m"
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}grant-next ♥{END}")
+    print(f"{WHITE}  The grants closing soonest that you can apply for.{END}\n")
+    for plain, command in [
+            ("Show the next three:", "grant-next"),
+            ("Show the next five:", "grant-next 5"),
+            ("This help:", "grant-next --help")]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man grant-next{END}")
+
+
+ARGS = sys.argv[1:]
+if ARGS and ARGS[0] in ("-h", "--help", "help"):
+    show_help()
+    sys.exit(0)
+if ARGS and not ARGS[0].isdigit():
+    print(f"{PINK}grant-next: I don't know '{ARGS[0]}'.{END}"
+          " Try: grant-next --help")
+    sys.exit(1)
+
+
+# ── Settings: where the tables are, how many to show, how wide ───────────────
+
+GRANTS = os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants")
+HOW_MANY = int(ARGS[0]) if ARGS else 3
+WIDTH = min(shutil.get_terminal_size((100, 20)).columns, 120) - 2
+TODAY = datetime.date.today()
+
+
+def say(text):
+    """Print one line, wrapped to the window, later lines indented."""
+    print(textwrap.fill(text, WIDTH, subsequent_indent="      ",
+                        break_on_hyphens=False))
+
+
+# ── Read the newest tracker copy and the newest what-it-needs table ──────────
+
+TRACKER = sorted(glob.glob(GRANTS + "/grant-tracker_local-copy_*.csv"),
+                 key=os.path.getmtime)[-1]
+NEEDS_FILES = sorted(glob.glob(GRANTS + "/what-it-needs_*.csv"),
+                     key=os.path.getmtime)
+NEEDS = ({row["#"]: row for row in csv.DictReader(open(NEEDS_FILES[-1]))}
+         if NEEDS_FILES else {})
+
+
+# ── Keep only the grants still open to you ───────────────────────────────────
+
+rows = []
+for row in csv.DictReader(open(TRACKER)):
+    # Skip what is out of reach, already won, or a poor fit.
+    if row["Status"] in ("Not eligible", "Received") or row["Fit"] == "Low":
+        continue
+    # Skip rows with no date, and dates already gone.
+    try:
+        key_date = datetime.date.fromisoformat(row["Next key date"][:10])
+    except ValueError:
+        continue
+    if key_date < TODAY:
+        continue
+    # Skip grants the requirements say you cannot apply for.
+    number = str(int(float(row["#"])))
+    needs = NEEDS.get(number, {})
+    if needs.get("can apply", "").lower().startswith("no"):
+        continue
+    rows.append((key_date, row, needs))
+
+rows.sort(key=lambda item: item[0])
+
+
+# ── Show the soonest ones ────────────────────────────────────────────────────
+
+print(f"{PINK}The next {HOW_MANY} you can go for{END}\n")
+for key_date, row, needs in rows[:HOW_MANY]:
+    print(f"{PINK}{BOLD}{row['Grant']}{END}"
+          f"{PINK}  ({row['Fit']} fit, {row['Amount'][:40]}){END}")
+    say(f"  key date {key_date:%a %-d %b} ({(key_date - TODAY).days} days)"
+        f"   status: {row['Status']}")
+    if needs.get("documents needed"):
+        say(f"  needs: {needs['documents needed'][:400]}")
+    if needs.get("word limits"):
+        say(f"  word limits: {needs['word limits']}")
+    if needs.get("AI rule") and needs["AI rule"] != "not stated":
+        say(f"  AI rule: {needs['AI rule']}")
+    say(f"  next step: {row['Next step']}")
+    print()

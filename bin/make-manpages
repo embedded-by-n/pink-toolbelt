@@ -1,26 +1,146 @@
 #!/usr/bin/env python3
-"""make-manpages : writes an old skool man page for every tool in the pink toolbelt, from the words at the top
-of each script. Run it again after changing a tool. Hand-written pages (marked HANDMADE) are left alone. By embedded-by-n."""
-import os, re, datetime
-TOOLS = "fandalf roundabout collate spiral piewheel wordcount linkcheck tally chats handover showpic toolbelt update-all audio-check focus matrix say-it next-item what-it-needs library-check make-manpages pinkbanner grant-next doc-ready receipt-box build-vs-buy meals ndis-log gig-plan today".split()
-M = os.path.expanduser("~/.local/share/man/man1"); os.makedirs(M, exist_ok=True)
-esc = lambda s: s.replace("\\", "\\\\").replace("-", "\\-").replace("'", "\\(aq")
-day = datetime.date.today().strftime("%-d %B %Y")
-for t in TOOLS:
-    p = os.path.realpath(os.path.expanduser(f"~/.local/bin/{t}")); out = f"{M}/{t}.1"
-    if not os.path.exists(p): continue
-    if os.path.exists(out) and "HANDMADE" in open(out).read(): continue
-    src = open(p).read().splitlines()[1:]; head = []
+"""make-manpages
+  Writes an old skool man page for every tool in the pink toolbelt, from the
+  words at the top of each script. Run it again after changing a tool.
+  Hand-written pages (marked HANDMADE) are left alone.
+
+Usage
+  make-manpages          write all the man pages
+  make-manpages --help   this help
+
+By embedded-by-n, 29 November 2026.
+"""
+
+import datetime
+import os
+import sys
+
+
+# ── Colours: pink for names, white for details ─────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+END = "\033[0m"
+
+
+# ── Help, and words it does not know ───────────────────────────────────────
+
+def example(sentence, command):
+    """One help example: a pink plain sentence, the white command under it."""
+    print(f"{PINK}  {sentence}{END}")
+    print(f"{WHITE}    {command}{END}")
+
+
+if len(sys.argv) > 1:
+    if sys.argv[1] in ("-h", "--help", "help"):
+        print(f"{PINK}make-manpages ♥{END}")
+        print(f"{WHITE}  Writes a man page for every tool here.{END}")
+        print()
+        example("Write all the man pages:", "make-manpages")
+        example("Then read one:", "man focus")
+        print()
+        print(f"{PINK}  More:{END} {WHITE}man make-manpages{END}")
+        sys.exit(0)
+    print(f"{PINK}make-manpages: I don't know '{sys.argv[1]}'. "
+          f"Try: make-manpages --help{END}")
+    sys.exit(1)
+
+
+# ── The tools, and where the pages go ──────────────────────────────────────
+
+TOOLS = """
+    fandalf roundabout collate spiral piewheel wordcount linkcheck tally
+    chats handover showpic toolbelt update-all audio-check focus matrix
+    say-it next-item what-it-needs library-check make-manpages pinkbanner
+    seecode grant-pack grant-next doc-ready   meals
+      today
+""".split()
+
+MAN_DIR = os.path.expanduser("~/.local/share/man/man1")
+os.makedirs(MAN_DIR, exist_ok=True)
+
+TODAY = datetime.date.today().strftime("%-d %B %Y")
+
+
+def esc(text):
+    """Make text safe for a man page (backslashes, dashes, quotes)."""
+    return (text.replace("\\", "\\\\")
+                .replace("-", "\\-")
+                .replace("'", "\\(aq"))
+
+
+# ── Read the words at the top of a script ──────────────────────────────────
+
+def read_header(path):
+    """The header lines of a script: its docstring, or its # comments."""
+    src = open(path).read().splitlines()[1:]
+    head = []
     if src and src[0].startswith('"""'):
-        for l in src:
-            head.append(l.replace('"""', "")); 
-            if l.count('"""') == 2 or (l.endswith('"""') and len(head) > 1): break
+        # Python: everything inside the first """ ... """.
+        for line in src:
+            head.append(line.replace('"""', ""))
+            if line.count('"""') == 2 or (line.endswith('"""')
+                                          and len(head) > 1):
+                break
     else:
-        for l in src:
-            if not l.startswith("#"): break
-            head.append(l[1:][1:] if l.startswith("# ") else l[1:])
-    first = head[0].strip() if head else t; rest = head[1:]
-    name, _, what = first.partition(":")
-    page = [f'.TH {t.upper()} 1 "{day}" "embedded-by-n" "The pink toolbelt"', ".SH NAME", f"{esc(t)} \\- {esc(what.strip() or first)}",
-            ".SH DESCRIPTION", ".nf"] + [esc(l) for l in rest] + [".fi", ".SH SEE ALSO", ".BR toolbelt (1)", ".SH AUTHOR", "embedded\\-by\\-n"]
-    open(out, "w").write("\n".join(page) + "\n"); print("wrote", out)
+        # Shell: the comment lines straight after the #! line.
+        for line in src:
+            if not line.startswith("#"):
+                break
+            head.append(line[2:] if line.startswith("# ") else line[1:])
+    return head
+
+
+def split_header(tool, head):
+    """The one-line summary for NAME, and the lines for DESCRIPTION."""
+    # Old style: "tool : what it does" on the first line.
+    first = head[0].strip() if head else tool
+    if first != tool:
+        _, _, what = first.partition(":")
+        return what.strip() or first, head[1:]
+
+    # New style: the name alone, then what it is for, until a blank line.
+    rest = head[1:]
+    what = []
+    for line in rest:
+        if not line.strip():
+            break
+        what.append(line.strip())
+    return " ".join(what) or first, rest
+
+
+# ── Write one page per tool ────────────────────────────────────────────────
+
+for tool in TOOLS:
+    path = os.path.realpath(os.path.expanduser(f"~/.local/bin/{tool}"))
+    out = f"{MAN_DIR}/{tool}.1"
+
+    # Skip tools not installed, and pages written by hand.
+    if not os.path.exists(path):
+        continue
+    if os.path.exists(out) and "HANDMADE" in open(out).read():
+        continue
+
+    head = read_header(path)
+
+    # New-style headers start with a blank "#" line: skip it.
+    while head and not head[0].strip():
+        head = head[1:]
+
+    what, rest = split_header(tool, head)
+
+    page = [f'.TH {tool.upper()} 1 "{TODAY}" "embedded-by-n" '
+            f'"The pink toolbelt"',
+            ".SH NAME",
+            f"{esc(tool)} \\- {esc(what)}",
+            ".SH DESCRIPTION",
+            ".nf"]
+    page += [esc(line) for line in rest]
+    page += [".fi",
+             ".SH SEE ALSO",
+             ".BR toolbelt (1)",
+             ".SH AUTHOR",
+             "embedded\\-by\\-n"]
+
+    open(out, "w").write("\n".join(page) + "\n")
+    print("wrote", out)

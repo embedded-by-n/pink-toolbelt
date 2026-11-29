@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
-# SHOWPIC : show you a picture in the corner of the screen she is on, with a box to type her answer into.
-# embedded-by-n, 23 November 2026: "please close the pictures you show me after i approve them to avoid a log. can we write
-# a script for that?" and then: "i also hate when you pop it up and suddenly my cursor changes. can you please make
-# the pic pop up in the corner of the screen i am currently on with a chat i can tyoe intoand then it closes so i
-# can go back to what i am doing with disturbed."
+# SHOWPIC : show you a picture in the corner of the screen she is on, with a
+# box to type her answer into.
 #
-#   showpic <picture> "the question"     pop the picture up in the corner of her screen; waits for her answer,
-#                                        prints it, and closes. It does not take her keyboard or move her cursor:
-#                                        she clicks the box to type. Enter sends, Esc closes, x closes.
-#   showpic <picture>                    the same, with "What do you think?"
+# Usage:
+#   showpic <picture> "the question"
+#           pop the picture up in the corner of her screen; waits for her
+#           answer, prints it, and closes. It does not take her keyboard or
+#           move her cursor: she clicks the box to type. Enter sends, Esc
+#           closes, x closes.
+#   showpic <picture>
+#           the same, with "What do you think?"
+#   showpic --help
+#           the help page
 #
-# After it closes, focus goes back to the window she was in. It never opens a browser tab.
+# After it closes, focus goes back to the window she was in. It never opens a
+# browser tab.
+#
+# Where it came from, 23 November 2026: "please close the pictures you show
+# me after i approve them to avoid a log. can we write a script for that?"
+# and then: "i also hate when you pop it up and suddenly my cursor changes.
+# can you please make the pic pop up in the corner of the screen i am
+# currently on with a chat i can tyoe intoand then it closes so i can go back
+# to what i am doing with disturbed."
+#
+# By embedded-by-n, 23 November 2026.
 import sys, os, json, subprocess, tempfile, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -18,20 +31,47 @@ POPUP = os.path.join(HERE, "showpic-popup.qml")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
 
 
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}showpic ♥{end}")
+    print(f"{white}  Show a picture in the screen's corner, with a box for "
+          f"her answer.{end}\n")
+    examples = [
+        ("Show a picture and ask a question:",
+         'showpic sketch.png "Which one do you like?"'),
+        ("Show a picture with the usual question:", "showpic sketch.png"),
+        ("Inside the box: Enter sends, Esc or x closes:", "Enter    Esc    x"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man showpic{end}")
+
+
+# ── Small helpers ──────────────────────────────────────────────────────────
 def say(t):
     print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
 
 
 def niri_json(*what):
+    # Ask the window manager (niri) a question; its answer is JSON.
     try:
-        return json.loads(subprocess.run(["niri", "msg", "-j", *what], capture_output=True, text=True, timeout=5).stdout)
+        answer = subprocess.run(["niri", "msg", "-j", *what],
+                                capture_output=True, text=True, timeout=5)
+        return json.loads(answer.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
 
 
+# ── Show the picture and wait for her answer ───────────────────────────────
 def main():
     a = sys.argv[1:]
-    if not a or a[0] in ("-h", "--help"):
+    # The help page comes first, before any window opens.
+    if a and a[0] in ("-h", "--help", "help"):
+        show_help()
+        return 0
+    if not a:
         say('use: showpic <picture> ["the question"]')
         return 1
     pic = os.path.abspath(a[0])
@@ -39,22 +79,29 @@ def main():
         say(f"showpic: no such picture: {pic}")
         return 1
     question = " ".join(a[1:]).strip() or "What do you think?"
+    # Remember her screen and her window, so focus can go back after.
     out = (niri_json("focused-output") or {}).get("name", "")
     was = (niri_json("focused-window") or {}).get("id")
     fd, answer_file = tempfile.mkstemp(prefix="showpic-", suffix=".txt")
     os.close(fd)
-    env = dict(os.environ, SHOWPIC_FILE=pic, SHOWPIC_Q=question, SHOWPIC_OUT=answer_file, SHOWPIC_OUTPUT=out)
+    env = dict(os.environ, SHOWPIC_FILE=pic, SHOWPIC_Q=question,
+               SHOWPIC_OUT=answer_file, SHOWPIC_OUTPUT=out)
     started = time.time()
-    subprocess.run(["qs", "-p", POPUP], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # The pop-up box; it writes her answer into answer_file.
+    subprocess.run(["qs", "-p", POPUP], env=env,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         answer = open(answer_file, encoding="utf-8").read().strip()
     except OSError:
         answer = ""
     os.remove(answer_file)
+    # Give focus back to the window she was in.
     if was is not None:
-        subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(was)], capture_output=True, timeout=5)
+        subprocess.run(["niri", "msg", "action", "focus-window",
+                        "--id", str(was)], capture_output=True, timeout=5)
     mins = int((time.time() - started) // 60)
-    print(f"your answer: {answer}" if answer else f"(closed without an answer, after {mins} min)")
+    print(f"your answer: {answer}" if answer
+          else f"(closed without an answer, after {mins} min)")
     return 0
 
 

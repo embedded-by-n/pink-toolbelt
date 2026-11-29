@@ -1,30 +1,133 @@
 #!/usr/bin/env python3
-"""doc-ready <file> [--words N] [--grant #] : checks a draft against your own rules before it goes anywhere. Reads only. By embedded-by-n.
-  long dashes (use a plain -), "wearable" (say boundary object), word count against a limit, and the grant's AI rule
-  (--grant takes the number from the tracker; its word limits are shown too). Works on .md .txt .docx .odt .pdf"""
-import sys, os, re, glob, zipfile, subprocess, csv
-P, R, G0, O = "\033[38;5;213m", "\033[38;5;203m", "\033[38;5;120m", "\033[0m"
-a = sys.argv[1:]
-if not a: print(__doc__); sys.exit(1)
-f = a[0]; lim = int(a[a.index("--words") + 1]) if "--words" in a else None; g = a[a.index("--grant") + 1] if "--grant" in a else None
-def text(p):
-    if p.endswith(".pdf"): return subprocess.run(["pdftotext", p, "-"], capture_output=True, text=True).stdout
-    if p.endswith((".docx", ".odt")):
-        x = zipfile.ZipFile(p).read("word/document.xml" if p.endswith(".docx") else "content.xml").decode()
-        return re.sub(r"<[^>]+>", "", re.sub(r"</w:p>|</text:p>", "\n", x))
-    return open(p, errors="ignore").read()
-t = text(f); lines = t.splitlines(); bad = 0
-def hit(rx, msg):
-    global bad
-    for i, l in enumerate(lines, 1):
-        for m in re.finditer(rx, l): bad += 1; print(f"{R}✗ line {i}: {msg}{O}  ...{l[max(0, m.start()-30):m.end()+30].strip()}...")
-hit(r"[–—]", "long dash: use a plain -")
-hit(r"(?i)\bwearables?\b", "\"wearable\": say boundary object")
-words = len(re.findall(r"\b[\w'’-]+\b", t))
-print(f"{P}{os.path.basename(f)}: {words} words{O}")
-if lim: print((G0 + f"✓ within {lim}" if words <= lim else R + f"✗ {words - lim} words over {lim}") + O)
-if g:
-    w = sorted(glob.glob(os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants/what-it-needs_*.csv")))
-    r = next((r for r in csv.DictReader(open(w[-1])) if r["#"] == str(int(float(g)))), None) if w else None
-    if r: print(f"{P}{r['title']}\n  AI rule: {r['AI rule']}\n  word limits asked: {r['word limits'] or 'none found'}{O}")
-print((G0 + "✓ no rule broken" if not bad else R + f"{bad} thing(s) to look at") + O)
+"""doc-ready : checks a draft against your own rules before it goes anywhere.
+Looks for long dashes (use a plain -), "wearable" (say boundary object),
+the word count against a limit, and the grant's AI rule (--grant takes the
+number from the tracker; its word limits are shown too).
+Works on .md .txt .docx .odt .pdf. Reads only.
+
+Usage
+  doc-ready <file>                  check the rules and count the words
+  doc-ready <file> --words 500      the same, against a word limit
+  doc-ready <file> --grant 11       the same, with grant 11's AI rule
+  doc-ready --help                  this help
+
+By embedded-by-n, 29 November 2026.
+"""
+import csv
+import glob
+import os
+import re
+import subprocess
+import sys
+import zipfile
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+RED = "\033[38;5;203m"
+GREEN = "\033[38;5;120m"
+END = "\033[0m"
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}doc-ready ♥{END}")
+    print(f"{WHITE}  Checks a draft against your own rules before it goes"
+          f" anywhere.{END}\n")
+    for plain, command in [
+            ("Check a draft:", "doc-ready draft.md"),
+            ("Check it against a word limit:",
+             "doc-ready draft.docx --words 500"),
+            ("Check it with a grant's AI rule and word limits:",
+             "doc-ready draft.pdf --grant 11")]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man doc-ready{END}")
+
+
+ARGS = sys.argv[1:]
+if not ARGS:
+    show_help()
+    sys.exit(1)
+if ARGS[0] in ("-h", "--help", "help"):
+    show_help()
+    sys.exit(0)
+if not os.path.isfile(ARGS[0]):
+    print(f"{PINK}doc-ready: I don't know '{ARGS[0]}'.{END}"
+          " Try: doc-ready --help")
+    sys.exit(1)
+
+FILE = ARGS[0]
+WORD_LIMIT = int(ARGS[ARGS.index("--words") + 1]) if "--words" in ARGS else None
+GRANT = ARGS[ARGS.index("--grant") + 1] if "--grant" in ARGS else None
+
+
+# ── Read the text out of the file ────────────────────────────────────────────
+
+def text_of(path):
+    """Plain text from a .pdf, .docx, .odt, or any text file."""
+    if path.endswith(".pdf"):
+        return subprocess.run(["pdftotext", path, "-"],
+                              capture_output=True, text=True).stdout
+    if path.endswith((".docx", ".odt")):
+        inner = "word/document.xml" if path.endswith(".docx") else "content.xml"
+        xml = zipfile.ZipFile(path).read(inner).decode()
+        # A paragraph end becomes a new line; every other tag goes.
+        return re.sub(r"<[^>]+>", "", re.sub(r"</w:p>|</text:p>", "\n", xml))
+    return open(path, errors="ignore").read()
+
+
+text = text_of(FILE)
+lines = text.splitlines()
+problems = 0
+
+
+# ── Check the house rules, line by line ──────────────────────────────────────
+
+def flag(pattern, message):
+    """Show every match of pattern with its line number and a little context."""
+    global problems
+    for number, line in enumerate(lines, 1):
+        for m in re.finditer(pattern, line):
+            problems += 1
+            context = line[max(0, m.start() - 30):m.end() + 30].strip()
+            print(f"{RED}✗ line {number}: {message}{END}  ...{context}...")
+
+
+flag(r"[–—]", "long dash: use a plain -")
+flag(r"(?i)\bwearables?\b", "\"wearable\": say boundary object")
+
+
+# ── Count the words, against the limit if one was given ──────────────────────
+
+words = len(re.findall(r"\b[\w'’-]+\b", text))
+print(f"{PINK}{os.path.basename(FILE)}: {words} words{END}")
+if WORD_LIMIT:
+    if words <= WORD_LIMIT:
+        print(GREEN + f"✓ within {WORD_LIMIT}" + END)
+    else:
+        print(RED + f"✗ {words - WORD_LIMIT} words over {WORD_LIMIT}" + END)
+
+
+# ── Show the grant's AI rule and word limits, from what-it-needs ─────────────
+
+if GRANT:
+    tables = sorted(glob.glob(os.path.expanduser(
+        "~/GitHub/embedded-by-n/research-agents/grants/what-it-needs_*.csv")))
+    row = None
+    if tables:
+        row = next((r for r in csv.DictReader(open(tables[-1]))
+                    if r["#"] == str(int(float(GRANT)))), None)
+    if row:
+        print(f"{PINK}{row['title']}\n  AI rule: {row['AI rule']}\n"
+              f"  word limits asked: {row['word limits'] or 'none found'}{END}")
+
+
+# ── The verdict ──────────────────────────────────────────────────────────────
+
+if not problems:
+    print(GREEN + "✓ no rule broken" + END)
+else:
+    print(RED + f"{problems} thing(s) to look at" + END)

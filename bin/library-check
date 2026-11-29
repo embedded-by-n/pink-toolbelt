@@ -1,34 +1,133 @@
 #!/usr/bin/env python3
-"""library-check [library.md] : for every quoted passage in the grant library, counts its words and checks
-it still appears WORD FOR WORD in the file its source line names (.md .txt .pdf .docx .odt). Reads only."""
-import re, sys, os, glob, zipfile, subprocess, html
-L = sys.argv[1] if len(sys.argv) > 1 else sorted(glob.glob(os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants/library/library_v*.md")))[-1]
-norm = lambda s: re.sub(r"\s+", " ", html.unescape(s)).strip().lower()
+"""library-check : checks each grant library quote is still word for word.
+For every quoted passage it counts the words and checks the passage still
+appears WORD FOR WORD in the file its source line names
+(.md .txt .pdf .docx .odt). Reads only.
+
+Usage
+  library-check                 check the newest library
+  library-check <library.md>    check this library file
+  library-check --help          this help
+
+By embedded-by-n, 29 November 2026.
+"""
+import glob
+import html
+import os
+import re
+import subprocess
+import sys
+import zipfile
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+END = "\033[0m"
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}library-check ♥{END}")
+    print(f"{WHITE}  Checks every quote in the grant library is still word"
+          f" for word.{END}\n")
+    for plain, command in [
+            ("Check the newest library:", "library-check"),
+            ("Check one library file:", "library-check library_v1.md")]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man library-check{END}")
+
+
+ARGS = sys.argv[1:]
+if ARGS and ARGS[0] in ("-h", "--help", "help"):
+    show_help()
+    sys.exit(0)
+if ARGS and not os.path.isfile(ARGS[0]):
+    print(f"{PINK}library-check: I don't know '{ARGS[0]}'.{END}"
+          " Try: library-check --help")
+    sys.exit(1)
+
+
+# ── Which library to check ───────────────────────────────────────────────────
+
+LIBRARY = ARGS[0] if ARGS else sorted(glob.glob(os.path.expanduser(
+    "~/GitHub/embedded-by-n/research-agents/grants/library/library_v*.md")))[-1]
+
+
+def norm(text):
+    """Lower case, one space between words, &amp; and the like undone."""
+    return re.sub(r"\s+", " ", html.unescape(text)).strip().lower()
+
+
+# ── Read each source file once, as plain text ────────────────────────────────
+
 cache = {}
-def text(p):
-    if p in cache: return cache[p]
-    t = ""
+
+
+def text_of(path):
+    """The source's text, tidied by norm(), or None if it cannot be read."""
+    if path in cache:
+        return cache[path]
+    text = ""
     try:
-        if p.endswith(".pdf"): t = subprocess.run(["pdftotext", "-layout", p, "-"], capture_output=True, text=True).stdout
-        elif p.endswith((".docx", ".odt")):
-            z = zipfile.ZipFile(p); x = z.read("word/document.xml" if p.endswith(".docx") else "content.xml").decode()
-            t = re.sub(r"<[^>]+>", "", re.sub(r"</w:p>|</text:p>", "\n", x))
-        else: t = open(p, errors="ignore").read()
-    except Exception as e: t = None
-    cache[p] = norm(t) if t else None; return cache[p]
-lines = open(L).read().splitlines(); ok = bad = miss = 0; P, O = "\033[38;5;213m", "\033[0m"
+        if path.endswith(".pdf"):
+            text = subprocess.run(["pdftotext", "-layout", path, "-"],
+                                  capture_output=True, text=True).stdout
+        elif path.endswith((".docx", ".odt")):
+            inner = ("word/document.xml" if path.endswith(".docx")
+                     else "content.xml")
+            xml = zipfile.ZipFile(path).read(inner).decode()
+            # A paragraph end becomes a new line; every other tag goes.
+            text = re.sub(r"<[^>]+>", "",
+                          re.sub(r"</w:p>|</text:p>", "\n", xml))
+        else:
+            text = open(path, errors="ignore").read()
+    except Exception:
+        text = None
+    cache[path] = norm(text) if text else None
+    return cache[path]
+
+
+# ── Walk the library: each "> " block is a quote, its Source: line follows ───
+
+lines = open(LIBRARY).read().splitlines()
+match_count = wrong_count = unreadable_count = 0
 i = 0
 while i < len(lines):
-    if lines[i].startswith("> "):
-        q = []
-        while i < len(lines) and lines[i].startswith(">"): q.append(lines[i][1:].strip()); i += 1
-        quote = " ".join(q); src = next((l for l in lines[i:i+3] if "Source:" in l), "")
-        m = re.search(r"Source:\s*(~?/[^,]+?\.(?:md|txt|pdf|docx|odt))", src)
-        words = len(quote.split()); path = os.path.expanduser(m.group(1)) if m else None
-        body = text(path) if path and os.path.exists(path) else None
-        core = norm(re.sub(r"^\(excerpt\)\s*|\s*\(excerpt\)$", "", quote)).strip(' "')
-        if body is None: miss += 1; print(f"? {words:4} words  source not readable: {path or 'no path'}")
-        elif core in body or core.replace(" ", "") in body.replace(" ", ""): ok += 1
-        else: bad += 1; print(f"✗ {words:4} words  not found word for word: {quote[:70]}...")
-    else: i += 1
-print(f"{P}{L}\n{ok} match, {bad} do not match, {miss} source not readable{O}")
+    if not lines[i].startswith("> "):
+        i += 1
+        continue
+
+    # Gather the whole quote, then find its source within the next 3 lines.
+    quote_lines = []
+    while i < len(lines) and lines[i].startswith(">"):
+        quote_lines.append(lines[i][1:].strip())
+        i += 1
+    quote = " ".join(quote_lines)
+    source_line = next((l for l in lines[i:i + 3] if "Source:" in l), "")
+    found = re.search(r"Source:\s*(~?/[^,]+?\.(?:md|txt|pdf|docx|odt))",
+                      source_line)
+    words = len(quote.split())
+    path = os.path.expanduser(found.group(1)) if found else None
+    body = text_of(path) if path and os.path.exists(path) else None
+
+    # Compare without the "(excerpt)" marker and the outer quote marks.
+    core = norm(re.sub(r"^\(excerpt\)\s*|\s*\(excerpt\)$", "", quote))
+    core = core.strip(' "')
+
+    if body is None:
+        unreadable_count += 1
+        print(f"? {words:4} words  source not readable: {path or 'no path'}")
+    elif core in body or core.replace(" ", "") in body.replace(" ", ""):
+        match_count += 1
+    else:
+        wrong_count += 1
+        print(f"✗ {words:4} words  not found word for word: {quote[:70]}...")
+
+
+# ── Totals ───────────────────────────────────────────────────────────────────
+
+print(f"{PINK}{LIBRARY}\n{match_count} match, {wrong_count} do not match,"
+      f" {unreadable_count} source not readable{END}")

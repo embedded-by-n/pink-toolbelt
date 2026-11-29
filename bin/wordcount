@@ -1,67 +1,131 @@
 #!/usr/bin/env python3
-# WORDCOUNT : words and pages of a document, against a limit if you give one. No part needed.
-#
-#   wordcount <file> [more files...]            words, and pages for a PDF
-#   wordcount <file> --pages 10                 say how it stands against a page limit
-#   wordcount <file> --words 2000               say how it stands against a word limit
-# Reads .md, .txt, .pdf and .docx. Changes nothing.
-import sys, os, re, subprocess, zipfile
+"""wordcount : words and pages of a document, against a limit if you give one.
+Reads .md, .txt, .pdf and .docx. No part needed. Changes nothing.
 
-PINK, OFF = "\033[38;5;213m", "\033[0m"
+Usage
+  wordcount <file> [more files...]     words, and pages for a PDF
+  wordcount <file> --pages 10          how it stands against a page limit
+  wordcount <file> --words 2000        how it stands against a word limit
+  wordcount --help                     this help
+
+By embedded-by-n, 29 November 2026.
+"""
+import os
+import re
+import subprocess
+import sys
+import zipfile
 
 
-def say(t):
-    print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
+# ── Colours: pink for names, white for details ───────────────────────────────
 
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+END = "\033[0m"
+
+
+def say(text):
+    """Print in pink, but plain when the output goes to a file or pipe."""
+    print(f"{PINK}{text}{END}" if sys.stdout.isatty() else text)
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}wordcount ♥{END}")
+    print(f"{WHITE}  Words and pages of a document, against a limit if you"
+          f" give one.{END}\n")
+    for plain, command in [
+            ("Count the words (and pages, for a PDF):", "wordcount essay.pdf"),
+            ("Count several files at once:", "wordcount part1.md part2.md"),
+            ("Check against a word limit:",
+             "wordcount essay.docx --words 2000"),
+            ("Check against a page limit:", "wordcount essay.pdf --pages 10")]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man wordcount{END}")
+
+
+# ── Read the text, and the pages for a PDF ───────────────────────────────────
 
 def read(path):
     """Return (text, pages or None)."""
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pdf":
-        text = subprocess.run(["pdftotext", path, "-"], capture_output=True, text=True).stdout
-        info = subprocess.run(["pdfinfo", path], capture_output=True, text=True).stdout
+        text = subprocess.run(["pdftotext", path, "-"],
+                              capture_output=True, text=True).stdout
+        info = subprocess.run(["pdfinfo", path],
+                              capture_output=True, text=True).stdout
         m = re.search(r"Pages:\s+(\d+)", info)
         return text, int(m.group(1)) if m else None
     if ext == ".docx":
         with zipfile.ZipFile(path) as z:
             xml = z.read("word/document.xml").decode("utf-8", "ignore")
+        # A paragraph end becomes a new line; every other tag a space.
         return re.sub(r"<[^>]+>", " ", re.sub(r"</w:p>", "\n", xml)), None
     with open(path, encoding="utf-8", errors="replace") as f:
         return f.read(), None
 
 
+def against(count, limit, commas):
+    """'exactly on it', or how far over or under the limit."""
+    gap = count - limit
+    if gap == 0:
+        return "exactly on it"
+    size = f"{abs(gap):,}" if commas else f"{abs(gap)}"
+    return f"{size} {'over' if gap > 0 else 'under'}"
+
+
+# ── Main: sort the arguments, then count each file ───────────────────────────
+
 def main():
-    a = sys.argv[1:]
-    limit_p = limit_w = None
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        show_help()
+        return 0
+
+    # Pick out the limits; everything else is a file.
+    page_limit = word_limit = None
     files = []
     i = 0
-    while i < len(a):
-        if a[i] == "--pages" and i + 1 < len(a):
-            limit_p = int(a[i + 1]); i += 2
-        elif a[i] == "--words" and i + 1 < len(a):
-            limit_w = int(a[i + 1]); i += 2
+    while i < len(args):
+        if args[i] == "--pages" and i + 1 < len(args):
+            page_limit = int(args[i + 1])
+            i += 2
+        elif args[i] == "--words" and i + 1 < len(args):
+            word_limit = int(args[i + 1])
+            i += 2
+        elif args[i].startswith("-") and not os.path.isfile(args[i]):
+            print(f"{PINK}wordcount: I don't know '{args[i]}'.{END}"
+                  " Try: wordcount --help")
+            return 1
         else:
-            files.append(a[i]); i += 1
+            files.append(args[i])
+            i += 1
     if not files:
         say("use: wordcount <file> [--pages 10] [--words 2000]")
         return 1
+
     for path in files:
         if not os.path.isfile(path):
             say(f"{path}: no such file")
             continue
         text, pages = read(path)
         words = len(text.split())
+
+        # One line: the words, and the pages if there are any.
         line = f"{os.path.basename(path)}: {words:,} words"
         if pages is not None:
             line += f", {pages} pages"
         say(line)
-        if limit_w is not None:
-            d = words - limit_w
-            say(f"   against {limit_w:,} words: " + ("exactly on it" if d == 0 else f"{abs(d):,} {'over' if d > 0 else 'under'}"))
-        if limit_p is not None and pages is not None:
-            d = pages - limit_p
-            say(f"   against {limit_p} pages: " + ("exactly on it" if d == 0 else f"{abs(d)} {'over' if d > 0 else 'under'}"))
-        elif limit_p is not None:
+
+        # Then one line for each limit given.
+        if word_limit is not None:
+            say(f"   against {word_limit:,} words: "
+                + against(words, word_limit, True))
+        if page_limit is not None and pages is not None:
+            say(f"   against {page_limit} pages: "
+                + against(pages, page_limit, False))
+        elif page_limit is not None:
             say("   pages can only be counted in a PDF")
     return 0
 

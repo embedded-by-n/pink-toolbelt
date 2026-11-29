@@ -1,42 +1,66 @@
 #!/usr/bin/env python3
-# FANDALF : "YOU SHALL NOT PASS!"
-# embedded-by-n, 23 November 2026: "I also want FANDALF who says 'YOU SHAL NOT PASS!" and is just a little
-# script which blocks use of fable without my permission."
-# The same night: "i also want fandalf to have an emoji and an algedonic, if someone tries to, it is
-# sent to me as a notification. i want to use some kind of analogy too, like in systems of passage and
-# access to do something, like the part has to come with a seal from the queen which is me."
-# And on time: "60 minutes feels long. what about a time predicted by the part for the estimated token
-# consumption, which starts once they have their turn on the round about and then they can apply for
-# extra time within reason if it over runs? they can then ask main chat for approval once, and beyond
-# that, they must me again."
+# FANDALF : "YOU SHALL NOT PASS!" The guard on which AI model a part may run:
+# a part that would start on Fable needs the Captain's seal.
 #
-# What it does: the program (Claude Code) runs `fandalf hook` before any part is started. A part that
-# would run on Fable passes only if it carries the Captain's seal. Without one it is turned back, and
-# You get a notification at once (the algedonic). Everything not on Fable passes untouched.
+# Usage:
+#   fandalf seal <part> <minutes> [what it is for]
+#                   the Captain's seal for one part, for the time the part
+#                   has estimated. Asks the passphrase in a pop-up. If no
+#                   minutes are given: 20.
+#                   Example:  fandalf seal reference-checker 25 the Wiener
+#                             pages, about 300k tokens
+#   fandalf seal all <minutes> [what it is for]   a seal for every part
+#   fandalf open <minutes> [what it is for]       the same as:
+#                                                 fandalf seal all ...
+#   fandalf extend <part> [minutes]   (the main chat, once per seal) a little
+#                                     more time
+#   fandalf close            break every seal now
+#   fandalf status           which parts carry a seal, how long is left, and
+#                            for what
+#   fandalf log              the last 20 times Fandalf was asked
+#   fandalf set              choose or change the passphrase (asked in a
+#                            pop-up, never in a chat)
+#   fandalf emoji <symbol>   choose Fandalf's emoji (hers to choose)
+#   fandalf hook             (for the program, not for people) reads the
+#                            launch on stdin
+#   fandalf --help           the help page (it changes nothing)
 #
-# The seal carries the part's own estimate of its time. The clock starts when the part first passes
-# the gate (its turn), not when the seal is given. If the time runs over, the main chat may give more
-# time ONCE, within reason (at most half as much again, and never more than 30 minutes). After that
+# What it does: the program (Claude Code) runs `fandalf hook` before any part
+# is started. A part that would run on Fable passes only if it carries the
+# Captain's seal. Without one it is turned back, and You get a notification
+# at once (the algedonic). Everything not on Fable passes untouched.
+#
+# The seal carries the part's own estimate of its time. The clock starts when
+# the part first passes the gate (its turn), not when the seal is given. If
+# the time runs over, the main chat may give more time ONCE, within reason
+# (at most half as much again, and never more than 30 minutes). After that
 # only the Captain can seal again.
 #
-#   fandalf seal <part> <minutes> [what it is for]
-#                               the Captain's seal for one part, for the time the part has estimated.
-#                               Asks the passphrase in a pop-up. If no minutes are given: 20.
-#                               Example:  fandalf seal reference-checker 25 the Wiener pages, about 300k tokens
-#   fandalf seal all <minutes> [what it is for]     a seal for every part
-#   fandalf open <minutes> [what it is for]         the same as: fandalf seal all ...
-#   fandalf extend <part> [minutes]                 (the main chat, once per seal) a little more time
-#   fandalf close               break every seal now
-#   fandalf status              which parts carry a seal, how long is left, and for what
-#   fandalf log                 the last 20 times Fandalf was asked
-#   fandalf set                 choose or change the passphrase (asked in a pop-up, never in a chat)
-#   fandalf emoji <symbol>      choose Fandalf's emoji (hers to choose)
-#   fandalf hook                (for the program, not for people) reads the launch on stdin
+# Honest limits: Fandalf stands at the gate. He decides whether a part may
+# START on Fable; he cannot stop a part that is already running when its time
+# runs out. And this stops slips, such as a part's file or an old note asking
+# for Fable; it is not a vault: it runs as your own user. The passphrase is
+# never typed into a chat and never stored; only a salted scrypt hash is kept
+# in ~/.claude/fandalf/.
 #
-# Honest limits: Fandalf stands at the gate. He decides whether a part may START on Fable; he cannot
-# stop a part that is already running when its time runs out. And this stops slips, such as a part's
-# file or an old note asking for Fable; it is not a vault: it runs as your own user. The passphrase
-# is never typed into a chat and never stored; only a salted scrypt hash is kept in ~/.claude/fandalf/.
+# Where it came from, 23 November 2026: "I also want FANDALF who says 'YOU
+# SHAL NOT PASS!" and is just a little script which blocks use of fable
+# without my permission."
+# The same night: "i also want fandalf to have an emoji and an algedonic, if
+# someone tries to, it is sent to me as a notification. i want to use some
+# kind of analogy too, like in systems of passage and access to do something,
+# like the part has to come with a seal from the queen which is me."
+# And on time: "60 minutes feels long. what about a time predicted by the
+# part for the estimated token consumption, which starts once they have their
+# turn on the round about and then they can apply for extra time within
+# reason if it over runs? they can then ask main chat for approval once, and
+# beyond that, they must me again."
+#
+# Note on layout: only the comments and help text follow the toolbelt style.
+# The guard's own code lines are left exactly as they were, even the long
+# ones, so no check can change by accident.
+#
+# By embedded-by-n, 23 November 2026.
 import sys, os, json, time, hashlib, hmac, re, subprocess, getpass
 
 HOME = os.path.expanduser("~")
@@ -45,19 +69,57 @@ KEY, SEALS, LOG, EMOJI, TOLD = (os.path.join(DIR, n) for n in ("key.json", "seal
 AGENTS = os.path.join(HOME, ".claude", "agents")
 ALERTS = os.path.join(HOME, "GitHub", "embedded-by-n", "research-agents", "alerts")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
-GUARDED = ("fable", "mythos")          # model names that need the Captain's seal
+# Model names that need the Captain's seal.
+GUARDED = ("fable", "mythos")
+# Her titles, in her words, 23 November 2026.
 TITLES = ("I, the Queen,", "Intergalactic Elven Queen of the Planet Audh,", "Feminventor of the Fifteen Realms of Is and Ought,",
-          "and Creator of Heavenly Sine,")                       # her titles, in her words, 23 November 2026
+          "and Creator of Heavenly Sine,")
 DECREE = "do hereby decree that this part of my intergalactic Queendomme is to be granted passage."
-# Her decree. "Queendomme" is her own spelling. She took out "a representative of me": "just to be granted passage".
-QUIET = 300                            # seconds before the same part in the same chat notifies again
-DEFAULT_MINUTES = 20                   # when no estimate is given ("60 minutes feels long")
+# Her decree. "Queendomme" is her own spelling. She took out "a
+# representative of me": "just to be granted passage".
+# Seconds before the same part in the same chat notifies again.
+QUIET = 300
+# When no estimate is given ("60 minutes feels long").
+DEFAULT_MINUTES = 20
 MAX_MINUTES = 240
-START_WITHIN = 4 * 3600                # a seal not used within four hours lapses
-GRACE = 15 * 60                        # how long after the time ran out the one extension may still be asked for
-EXTEND_CAP_MIN = 30                    # "within reason": never more than this, and never more than half the estimate
+# A seal not used within four hours lapses.
+START_WITHIN = 4 * 3600
+# How long after the time ran out the one extension may still be asked for.
+GRACE = 15 * 60
+# "Within reason": never more than this, and never more than half the
+# estimate.
+EXTEND_CAP_MIN = 30
 FIELDS = ("part", "minutes", "job", "sealed_at", "start_by", "started", "until", "extended")
 
+
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    # It only prints: no file is read or written, no check is run.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}fandalf ♥{end}")
+    print(f"{white}  The guard at the gate: no part starts on Fable without "
+          f"the Captain's seal.{end}\n")
+    examples = [
+        ("See which parts carry a seal, and how long is left:",
+         "fandalf status"),
+        ("Seal one part for the minutes it estimates (asks the passphrase):",
+         "fandalf seal reference-checker 25 what it is for"),
+        ("Seal every part:", "fandalf seal all 20 what it is for"),
+        ("Give a part its one extension (the main chat, once per seal):",
+         "fandalf extend reference-checker"),
+        ("Break every seal now:", "fandalf close"),
+        ("See the last 20 times Fandalf was asked:", "fandalf log"),
+        ("Choose or change the passphrase (in a pop-up, never a chat):",
+         "fandalf set"),
+        ("Choose Fandalf's emoji:", "fandalf emoji <symbol>"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man fandalf{end}")
+
+
+# ── Small helpers ──────────────────────────────────────────────────────────
 
 def emoji():
     try:
@@ -81,6 +143,7 @@ def is_guarded(model):
     return any(g in m for g in GUARDED)
 
 
+# ── The log and the private files ──────────────────────────────────────────
 def log(*cells):
     try:
         os.makedirs(DIR, mode=0o700, exist_ok=True)
@@ -106,13 +169,15 @@ def write_private(path, obj):
     os.replace(tmp, path)
 
 
+# ── Seals: signed, timed, kept private ─────────────────────────────────────
 def mac_of(key, seal):
     text = "|".join(str(seal.get(k)) for k in FIELDS)
     return hmac.new(bytes.fromhex(key["seal"]), text.encode(), hashlib.sha256).hexdigest()
 
 
 def whole_seals():
-    """Every seal whose signature is whole, whether or not its time has run out."""
+    """Every seal whose signature is whole, whether or not its time has run
+    out."""
     key, seals = load(KEY), load(SEALS)
     if not key or not isinstance(seals, list):
         return key, []
@@ -136,7 +201,9 @@ def alive(s, now=None):
 def save_seals(key, seals):
     now = time.time()
     keep = []
-    for s in seals:                     # keep live seals, and run-out ones for a short while so one extension can be asked
+    # Keep live seals, and run-out ones for a short while so one extension
+    # can be asked.
+    for s in seals:
         if alive(s, now) or (s.get("started") and now - float(s["until"]) <= GRACE):
             s["mac"] = mac_of(key, s)
             keep.append(s)
@@ -144,7 +211,8 @@ def save_seals(key, seals):
 
 
 def take_turn(kind):
-    """If this part carries a live seal, start its clock on first use and return the seal. Else None."""
+    """If this part carries a live seal, start its clock on first use and
+    return the seal. Else None."""
     key, seals = whole_seals()
     now = time.time()
     for s in seals:
@@ -157,6 +225,7 @@ def take_turn(kind):
     return None
 
 
+# ── Which model a part would run on ────────────────────────────────────────
 def definition_model(kind):
     """The model named in a part's own definition file, or None."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", kind or ""):
@@ -173,7 +242,8 @@ def definition_model(kind):
 
 
 def chat_model(transcript):
-    """The model the chat itself is running on, read from the end of its own record. None if not found."""
+    """The model the chat itself is running on, read from the end of its own
+    record. None if not found."""
     try:
         size = os.path.getsize(transcript)
         with open(transcript, "rb") as f:
@@ -185,6 +255,7 @@ def chat_model(transcript):
     return found[-1] if found else None
 
 
+# ── The algedonic: tell her at once ────────────────────────────────────────
 def notify(title, body):
     try:
         subprocess.run(["notify-send", "-a", "Fandalf", "-u", "normal", "-t", "20000", title, body],
@@ -194,7 +265,8 @@ def notify(title, body):
 
 
 def algedonic(kind, model, how, session):
-    """Tell you at once that a part was turned back: a desktop notification, and a line in the alerts folder."""
+    """Tell you at once that a part was turned back: a desktop notification,
+    and a line in the alerts folder."""
     told = load(TOLD) or {}
     k, now = f"{session}|{kind}", time.time()
     if now - float(told.get(k, 0)) < QUIET:
@@ -222,11 +294,13 @@ def algedonic(kind, model, how, session):
         pass
 
 
+# ── The gate: runs before any part is started ──────────────────────────────
 def hook():
     try:
         data = json.load(sys.stdin)
     except ValueError:
-        return 0                                    # not a launch we can read: do not get in the way
+        # Not a launch we can read: do not get in the way.
+        return 0
     if data.get("tool_name") not in ("Agent", "Task"):
         return 0
     ti = data.get("tool_input") or {}
@@ -263,8 +337,10 @@ def hook():
     return 0
 
 
+# ── The passphrase ─────────────────────────────────────────────────────────
 def ask_secret(prompt):
-    """Ask for the passphrase in a pop-up (rofi), or in the terminal if there is no pop-up. Never echoed."""
+    """Ask for the passphrase in a pop-up (rofi), or in the terminal if there
+    is no pop-up. Never echoed."""
     if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
         try:
             r = subprocess.run(["rofi", "-dmenu", "-password", "-p", prompt, "-theme-str",
@@ -288,6 +364,7 @@ def right_phrase(key, phrase):
     return phrase is not None and hmac.compare_digest(digest(phrase, bytes.fromhex(key["salt"])), key["hash"])
 
 
+# ── The commands ───────────────────────────────────────────────────────────
 def cmd_set():
     key = load(KEY)
     if key and not right_phrase(key, ask_secret("Fandalf: the passphrase you have now")):
@@ -350,7 +427,8 @@ def cmd_seal(args):
 
 
 def cmd_extend(args):
-    """The main chat's one extension: within reason, once per seal. Beyond it, only the Captain seals again."""
+    """The main chat's one extension: within reason, once per seal. Beyond
+    it, only the Captain seals again."""
     key, seals = whole_seals()
     if not key or not args:
         say("use: fandalf extend <part> [minutes]     (once per seal; at most half the estimate again, and never more than 30 minutes)")
@@ -432,9 +510,14 @@ def cmd_emoji(args):
     return 0
 
 
+# ── Which command ──────────────────────────────────────────────────────────
 def main():
     a = sys.argv[1:]
     c = a[0] if a else "status"
+    # The help page only prints; it runs no check and touches no file.
+    if c in ("-h", "--help", "help"):
+        show_help()
+        return 0
     if c == "hook":
         return hook()
     if c == "set":
@@ -453,13 +536,14 @@ def main():
         return cmd_log()
     if c == "emoji":
         return cmd_emoji(a[1:])
-    say("use: fandalf status | fandalf seal <part> <minutes> [what it is for] | fandalf extend <part> | fandalf close | fandalf log | fandalf set | fandalf emoji <symbol>")
+    say(f"fandalf: I don't know '{c}'. Try: fandalf --help")
     return 1
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Exception as e:                         # a guard that crashes must not block ordinary work
+    # A guard that crashes must not block ordinary work.
+    except Exception as e:
         log("fandalf error", type(e).__name__, str(e))
         sys.exit(0 if (sys.argv[1:2] == ["hook"]) else 1)

@@ -1,123 +1,375 @@
 #!/usr/bin/env python3
-"""matrix [green|pink|purple] [live] : digital rain in the terminal. q or Esc to leave. By embedded-by-n.
-  matrix            the rain, for looks
-  matrix live       ONLY real things fall, each in its own words and colour. Nothing random:
-                      pink    you: what you type to the chats, and commands you run in your terminal
-                      white   the main chat: commands, files read and written, pages, searches
+"""matrix
+  Digital rain in the terminal. q or Esc to leave.
+
+Usage
+  matrix [green|pink|purple]   the rain, for looks
+  matrix live       ONLY real things fall, each in its own words and colour.
+                    Nothing random:
+                      pink    you: what you type to the chats, and commands
+                              you run in your terminal
+                      white   the main chat: commands, files read and
+                              written, pages, searches
                       green   the parts (helpers) the chat starts
-                      cyan    your screen: the window you switch to, and the song now playing
-                    A readout along the bottom says who did what, actions per minute and tokens.
-                    Reads only. Private chats are never shown."""
-import re, curses, random, sys, time, os, glob, json, threading, collections, subprocess, socket
-args = [a.lower() for a in sys.argv[1:]]; LIVE = "live" in args
-MAIN = {"green": curses.COLOR_GREEN, "pink": curses.COLOR_MAGENTA, "purple": curses.COLOR_MAGENTA}
+                      cyan    your screen: the window you switch to, and the
+                              song now playing
+                    A readout along the bottom says who did what, actions
+                    per minute and tokens.
+                    Reads only. Private chats are never shown.
+  matrix --help     this help
+
+By embedded-by-n, 29 November 2026.
+"""
+
+import collections
+import curses
+import glob
+import json
+import os
+import random
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+
+# ── Help, and words it does not know ───────────────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+END = "\033[0m"
+
+
+def example(sentence, command):
+    """One help example: a pink plain sentence, the white command under it."""
+    print(f"{PINK}  {sentence}{END}")
+    print(f"{WHITE}    {command}{END}")
+
+
+if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help", "help"):
+    print(f"{PINK}matrix ♥{END}")
+    print(f"{WHITE}  Digital rain in the terminal. q or Esc to leave.{END}")
+    print()
+    example("The rain, for looks:", "matrix")
+    example("The rain in pink or purple:", "matrix pink     matrix purple")
+    example("Only real work falls (you, chat, parts, screen):", "matrix live")
+    example("Pink, and live:", "matrix pink live")
+    example("Leave:", "q   or   Esc")
+    print()
+    print(f"{PINK}  More:{END} {WHITE}man matrix{END}")
+    sys.exit(0)
+
+KNOWN_WORDS = ("green", "pink", "purple", "live")
+for word in sys.argv[1:]:
+    if word.lower() not in KNOWN_WORDS:
+        print(f"{PINK}matrix: I don't know '{word}'. "
+              f"Try: matrix --help{END}")
+        sys.exit(1)
+
+
+# ── What you asked for ─────────────────────────────────────────────────────
+
+args = [a.lower() for a in sys.argv[1:]]
+LIVE = "live" in args
+
+# The main colour of the rain.
+MAIN = {"green": curses.COLOR_GREEN,
+        "pink": curses.COLOR_MAGENTA,
+        "purple": curses.COLOR_MAGENTA}
 colour = next((a for a in args if a in MAIN), "green")
-CH = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789Z:.=*+-<>"
-ROOT = os.path.expanduser("~/.claude/projects"); FISH = os.path.expanduser("~/.local/share/fish/fish_history")
-SOCK = f"/run/user/{os.getuid()}/focus.sock"; SKIP = ("private",)
-WHO = {"you": 1, "chat": 2, "part": 3, "screen": 4}; LABEL = {"you": "you ", "chat": "chat", "part": "part", "screen": "seen"}
-events = collections.deque(maxlen=400); readout = collections.deque(maxlen=4); stats = {"tok": 0, "times": collections.deque()}
+
+# The letters the random rain is made of.
+CH = ("ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ"
+      "0123456789Z:.=*+-<>")
+
+
+# ── Where the live words come from ─────────────────────────────────────────
+
+# The chats' records, and your terminal's history.
+ROOT = os.path.expanduser("~/.claude/projects")
+FISH = os.path.expanduser("~/.local/share/fish/fish_history")
+
+# The focus music player, to ask the song's name.
+SOCK = f"/run/user/{os.getuid()}/focus.sock"
+
+# Records with these words in their path are never read.
+SKIP = ("private",)
+
+# Who did it: colour number, and the label in the readout.
+WHO = {"you": 1, "chat": 2, "part": 3, "screen": 4}
+LABEL = {"you": "you ", "chat": "chat", "part": "part", "screen": "seen"}
+
+# Waiting words, the last four readout lines, and the counts.
+events = collections.deque(maxlen=400)
+readout = collections.deque(maxlen=4)
+stats = {"tok": 0, "times": collections.deque()}
+
+
 def emit(who, text):
+    """Queue one real thing to fall, and add it to the readout."""
     text = " ".join(str(text).split())[:70]
-    if text: events.append((who, text)); readout.append(f"{time.strftime('%H:%M:%S')}  {LABEL[who]}  {text}"); stats["times"].append(time.time())
+    if text:
+        events.append((who, text))
+        readout.append(f"{time.strftime('%H:%M:%S')}  {LABEL[who]}  {text}")
+        stats["times"].append(time.time())
+
+
 def short(inp):
-    for k in ("command", "file_path", "path", "pattern", "url", "query", "description", "prompt"):
+    """The most telling part of a tool call: its command, file, page..."""
+    for k in ("command", "file_path", "path", "pattern", "url", "query",
+              "description", "prompt"):
         v = inp.get(k) if isinstance(inp, dict) else None
-        if v: v = " ".join(str(v).split()); return os.path.basename(v) if k in ("file_path", "path") else v
+        if v:
+            v = " ".join(str(v).split())
+            if k in ("file_path", "path"):
+                return os.path.basename(v)
+            return v
     return ""
+
+
+# ── Watch the chats ────────────────────────────────────────────────────────
+
 def watch_chats():
+    """Read new lines in the chats' records, and emit what they did."""
     pos, files, scan = {}, [], 0
     while True:
         now = time.time()
+
+        # Every 10 seconds, look for records changed in the last 30 minutes.
         if now - scan > 10:
             scan = now
-            files = [f for f in glob.glob(ROOT + "/**/*.jsonl", recursive=True) if not any(s in f.lower() for s in SKIP) and now - os.path.getmtime(f) < 1800]
-            for f in files: pos.setdefault(f, os.path.getsize(f))
+            files = [f for f in glob.glob(ROOT + "/**/*.jsonl",
+                                          recursive=True)
+                     if not any(s in f.lower() for s in SKIP)
+                     and now - os.path.getmtime(f) < 1800]
+            # Start from the end: only new things fall.
+            for f in files:
+                pos.setdefault(f, os.path.getsize(f))
+
         for f in files:
+            # Read only what was added since last time.
             try:
                 sz = os.path.getsize(f)
-                if sz <= pos[f]: continue
-                with open(f, errors="ignore") as fh: fh.seek(pos[f]); chunk = fh.read(); pos[f] = sz
-            except Exception: continue
-            who = "part" if ("subagents" in f or os.path.basename(f).startswith("agent-")) else "chat"
+                if sz <= pos[f]:
+                    continue
+                with open(f, errors="ignore") as fh:
+                    fh.seek(pos[f])
+                    chunk = fh.read()
+                    pos[f] = sz
+            except Exception:
+                continue
+
+            # A helper's record is a part; anything else is the chat.
+            is_part = ("subagents" in f
+                       or os.path.basename(f).startswith("agent-"))
+            who = "part" if is_part else "chat"
+
             for line in chunk.splitlines():
-                try: d = json.loads(line)
-                except Exception: continue
-                m = d.get("message") if isinstance(d.get("message"), dict) else {}
-                u = m.get("usage") or {}; stats["tok"] += (u.get("output_tokens") or 0) + (u.get("input_tokens") or 0)
+                try:
+                    d = json.loads(line)
+                except Exception:
+                    continue
+                m = d.get("message")
+                m = m if isinstance(m, dict) else {}
+
+                # Count the tokens.
+                u = m.get("usage") or {}
+                stats["tok"] += ((u.get("output_tokens") or 0)
+                                 + (u.get("input_tokens") or 0))
+
+                # What you typed to the main chat.
                 c = m.get("content")
-                if d.get("type") == "user" and who == "chat" and not d.get("isMeta"):
-                    t = c if isinstance(c, str) else " ".join(x.get("text", "") for x in (c or []) if isinstance(x, dict) and x.get("type") == "text")
-                    if t and not t.lstrip().startswith("<"): emit("you", t)
+                if (d.get("type") == "user" and who == "chat"
+                        and not d.get("isMeta")):
+                    if isinstance(c, str):
+                        t = c
+                    else:
+                        t = " ".join(x.get("text", "") for x in (c or [])
+                                     if isinstance(x, dict)
+                                     and x.get("type") == "text")
+                    if t and not t.lstrip().startswith("<"):
+                        emit("you", t)
+
+                # Each tool the chat or part used.
                 for x in (c if isinstance(c, list) else []):
                     if isinstance(x, dict) and x.get("type") == "tool_use":
-                        emit(who, x.get("name", "?").replace("mcp__claude-in-chrome__", "chrome ") + " " + short(x.get("input")))
+                        name = x.get("name", "?").replace(
+                            "mcp__claude-in-chrome__", "chrome ")
+                        emit(who, name + " " + short(x.get("input")))
         time.sleep(0.4)
+
+
+# ── Watch your screen ──────────────────────────────────────────────────────
+
 def watch_screen():
-    pos = os.path.getsize(FISH) if os.path.exists(FISH) else 0; last_win = last_song = None
+    """Emit your terminal commands, window switches and the song playing."""
+    pos = os.path.getsize(FISH) if os.path.exists(FISH) else 0
+    last_win = last_song = None
     while True:
+        # New commands in your terminal's history.
         try:
             sz = os.path.getsize(FISH)
             if sz > pos:
-                with open(FISH, errors="ignore") as fh: fh.seek(pos); chunk = fh.read()
+                with open(FISH, errors="ignore") as fh:
+                    fh.seek(pos)
+                    chunk = fh.read()
                 pos = sz
                 for l in chunk.splitlines():
-                    if l.startswith("- cmd: "): emit("you", "$ " + l[7:])
-        except Exception: pass
+                    if l.startswith("- cmd: "):
+                        emit("you", "$ " + l[7:])
+        except Exception:
+            pass
+
+        # The window you are in now.
         try:
-            w = json.loads(subprocess.run(["niri", "msg", "-j", "focused-window"], capture_output=True, text=True, timeout=2).stdout or "{}") or {}
-            t = f"{w.get('app_id', '')}: " + "".join(ch for ch in (w.get('title') or '') if ch.isalnum() or ch in " .,:;'!?-_/()&").strip()
-            if w and t != last_win: last_win = t; emit("screen", "window " + t)
-        except Exception: pass
+            reply = subprocess.run(["niri", "msg", "-j", "focused-window"],
+                                   capture_output=True, text=True, timeout=2)
+            w = json.loads(reply.stdout or "{}") or {}
+            title = "".join(ch for ch in (w.get('title') or '')
+                            if ch.isalnum() or ch in " .,:;'!?-_/()&")
+            t = f"{w.get('app_id', '')}: " + title.strip()
+            if w and t != last_win:
+                last_win = t
+                emit("screen", "window " + t)
+        except Exception:
+            pass
+
+        # The song the focus music is playing.
         try:
-            s = socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(SOCK)
-            s.send(b'{"command":["get_property","media-title"]}\n'); r = json.loads(s.recv(4096).decode().splitlines()[0]); s.close()
+            s = socket.socket(socket.AF_UNIX)
+            s.settimeout(1)
+            s.connect(SOCK)
+            s.send(b'{"command":["get_property","media-title"]}\n')
+            r = json.loads(s.recv(4096).decode().splitlines()[0])
+            s.close()
             song = r.get("data")
-            if song and song != last_song: last_song = song; emit("screen", "now playing " + song)
-        except Exception: pass
+            if song and song != last_song:
+                last_song = song
+                emit("screen", "now playing " + song)
+        except Exception:
+            pass
         time.sleep(1)
+
+
+# ── Draw the rain ──────────────────────────────────────────────────────────
+
 def main(s):
-    curses.curs_set(0); s.nodelay(True); curses.start_color(); curses.use_default_colors()
-    curses.init_pair(1, curses.COLOR_MAGENTA, -1); curses.init_pair(2, curses.COLOR_WHITE, -1)
-    curses.init_pair(3, curses.COLOR_GREEN, -1); curses.init_pair(4, curses.COLOR_CYAN, -1); curses.init_pair(5, MAIN[colour], -1)
-    h, w = s.getmaxyx(); rh = h - 6 if LIVE else h
-    drops = [random.randint(-rh, 0) for _ in range(w)]; text = [None] * w; pair = [5] * w; t = 0
+    """Draw the rain until q or Esc."""
+    # Hide the cursor, do not wait for keys, set up the colours.
+    curses.curs_set(0)
+    s.nodelay(True)
+    curses.start_color()
+    curses.use_default_colors()
+    curses.init_pair(1, curses.COLOR_MAGENTA, -1)
+    curses.init_pair(2, curses.COLOR_WHITE, -1)
+    curses.init_pair(3, curses.COLOR_GREEN, -1)
+    curses.init_pair(4, curses.COLOR_CYAN, -1)
+    curses.init_pair(5, MAIN[colour], -1)
+
+    # Live keeps 6 rows at the bottom for the readout.
+    h, w = s.getmaxyx()
+    rh = h - 6 if LIVE else h
+
+    # Per column: how far the drop has fallen, its words, its colour.
+    drops = [random.randint(-rh, 0) for _ in range(w)]
+    text = [None] * w
+    pair = [5] * w
+    t = 0
+
     while True:
+        # q or Esc leaves.
         k = s.getch()
-        if k in (ord("q"), 27): return
-        if k == curses.KEY_RESIZE: h, w = s.getmaxyx(); rh = h - 6 if LIVE else h; drops = [random.randint(-rh, 0) for _ in range(w)]; text = [None] * w; pair = [5] * w; s.clear()
+        if k in (ord("q"), 27):
+            return
+
+        # The window changed size: start the rain again.
+        if k == curses.KEY_RESIZE:
+            h, w = s.getmaxyx()
+            rh = h - 6 if LIVE else h
+            drops = [random.randint(-rh, 0) for _ in range(w)]
+            text = [None] * w
+            pair = [5] * w
+            s.clear()
         t += 1
+
+        # Live: give each waiting real thing a free column.
         while LIVE and events:
-            who, tx = events.popleft(); free = [x for x in range(0, w - 1, 2) if text[x] is None] or list(range(0, w - 1, 2))
-            x = random.choice(free); text[x] = list(tx); drops[x] = 0; pair[x] = WHO[who]
+            who, tx = events.popleft()
+            free = ([x for x in range(0, w - 1, 2) if text[x] is None]
+                    or list(range(0, w - 1, 2)))
+            x = random.choice(free)
+            text[x] = list(tx)
+            drops[x] = 0
+            pair[x] = WHO[who]
+
+        # Move every drop down one row.
         for x in range(0, w - 1, 2):
-            if LIVE and text[x] is None: continue          # live: nothing random ever falls
-            y = drops[x]; real = text[x] is not None; tail = len(text[x]) + 2 if real else 12
-            get = (lambda i: text[x][i] if 0 <= i < len(text[x]) else "") if real else (lambda i: random.choice(CH))
+            if LIVE and text[x] is None:
+                continue          # live: nothing random ever falls
+            y = drops[x]
+            real = text[x] is not None
+            tail = len(text[x]) + 2 if real else 12
+            if real:
+                get = (lambda i: text[x][i]
+                       if 0 <= i < len(text[x]) else "")
+            else:
+                get = (lambda i: random.choice(CH))
             try:
-                if 0 <= y < rh and get(y): s.addstr(y, x, get(y), curses.color_pair(2) | curses.A_BOLD)
-                if 0 <= y - 1 < rh and get(y - 1): s.addstr(y - 1, x, get(y - 1), curses.color_pair(pair[x]) | curses.A_BOLD)
-                if 0 <= y - tail < rh: s.addstr(y - tail, x, " ")
-            except curses.error: pass
+                # White head, coloured letter behind it, rub out the tail.
+                if 0 <= y < rh and get(y):
+                    s.addstr(y, x, get(y),
+                             curses.color_pair(2) | curses.A_BOLD)
+                if 0 <= y - 1 < rh and get(y - 1):
+                    s.addstr(y - 1, x, get(y - 1),
+                             curses.color_pair(pair[x]) | curses.A_BOLD)
+                if 0 <= y - tail < rh:
+                    s.addstr(y - tail, x, " ")
+            except curses.error:
+                pass
             drops[x] = y + 1
+
+            # Off the bottom: real words are done; random rain starts again.
             if y - tail > rh:
-                if real: text[x] = None
-                elif random.random() > 0.9: drops[x] = random.randint(-10, 0)
+                if real:
+                    text[x] = None
+                elif random.random() > 0.9:
+                    drops[x] = random.randint(-10, 0)
+
+        # Live: the bar and the readout along the bottom.
         if LIVE:
             now = time.time()
-            while stats["times"] and now - stats["times"][0] > 60: stats["times"].popleft()
-            bar = f" LIVE  {len(stats['times'])} things/min   {stats['tok']:,} tokens   pink you  white chat  green parts  cyan screen   q to leave "
+            while stats["times"] and now - stats["times"][0] > 60:
+                stats["times"].popleft()
+            bar = (f" LIVE  {len(stats['times'])} things/min   "
+                   f"{stats['tok']:,} tokens   pink you  white chat  "
+                   f"green parts  cyan screen   q to leave ")
             try:
                 s.addstr(rh, 0, "─" * (w - 1), curses.color_pair(5))
-                s.addstr(rh + 1, 0, bar[:w - 1].ljust(w - 1), curses.color_pair(5) | curses.A_REVERSE)
+                s.addstr(rh + 1, 0, bar[:w - 1].ljust(w - 1),
+                         curses.color_pair(5) | curses.A_REVERSE)
                 rl = list(readout)
                 for i in range(4):
-                    line = rl[i] if i < len(rl) else ("waiting: do something and watch it fall..." if i == 0 and not rl else "")
+                    if i < len(rl):
+                        line = rl[i]
+                    elif i == 0 and not rl:
+                        line = "waiting: do something and watch it fall..."
+                    else:
+                        line = ""
                     who = line[10:14].strip() if line else ""
-                    cp = {"you": 1, "chat": 2, "part": 3, "seen": 4}.get(who, 2)
-                    s.addstr(rh + 2 + i, 0, line[:w - 1].ljust(w - 1), curses.color_pair(cp))
-            except curses.error: pass
-        s.refresh(); time.sleep(0.05)
+                    cp = {"you": 1, "chat": 2, "part": 3,
+                          "seen": 4}.get(who, 2)
+                    s.addstr(rh + 2 + i, 0, line[:w - 1].ljust(w - 1),
+                             curses.color_pair(cp))
+            except curses.error:
+                pass
+        s.refresh()
+        time.sleep(0.05)
+
+
+# ── Start ──────────────────────────────────────────────────────────────────
+
 if LIVE:
-    threading.Thread(target=watch_chats, daemon=True).start(); threading.Thread(target=watch_screen, daemon=True).start()
+    threading.Thread(target=watch_chats, daemon=True).start()
+    threading.Thread(target=watch_screen, daemon=True).start()
 curses.wrapper(main)

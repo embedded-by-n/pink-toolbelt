@@ -1,43 +1,102 @@
 #!/usr/bin/env python3
-# PIEWHEEL : her pie-wheel, the grid that crosses two frameworks (the Cybernetic Wheel's words down the side, the ETHOS
-# PIE's slices across), with every piece of the work placed in its cell. The empty cells are the openings.
-# embedded-by-n, 23 November 2026: "we can call it the pie-wheel ... its actually a really impressive tool!!" and "this is going
-# to be my official technique for practice in future"; added to the toolbelt at her word: "can we also add the
-# pin-wheel to our toolset and that this is something that also should be intermittently reviewed by ramirez and the team
-# for optimisation." (open list item 294). First print. She places; the tool only shows and counts.
+# PIEWHEEL : her pie-wheel, the grid that crosses two frameworks (the
+# Cybernetic Wheel's words down the side, the ETHOS PIE's slices across), with
+# every piece of the work placed in its cell. The empty cells are the openings.
 #
-#   piewheel [grid.json]                      the grid as counts; "·" marks an opening (an empty cell)
-#   piewheel cell <row word> <column word>    the pieces in one cell (part of a word is enough)
+# Usage:
+#   piewheel [grid.json]                      the grid as counts; "·" marks an
+#                                             opening (an empty cell)
+#   piewheel cell <row word> <column word>    the pieces in one cell (part of
+#                                             a word is enough)
 #   piewheel openings [grid.json]             only the empty cells
-# A grid is a JSON file of {"Row|Column": ["piece", ...]}. Default: the SIBIL grid (grid-sweep/grid-cells_m.json),
-# which holds PROPOSED placings from the sweep, not yet hers (her round-1 approvals are in round-1_approvals.jsonl).
+#   piewheel --help                           the help page
+#
+# A grid is a JSON file of {"Row|Column": ["piece", ...]}. Default: the SIBIL
+# grid (grid-sweep/grid-cells_m.json), which holds PROPOSED placings from the
+# sweep, not yet hers (her round-1 approvals are in round-1_approvals.jsonl).
+#
+# Where it came from, 23 November 2026: "we can call it the pie-wheel ... its
+# actually a really impressive tool!!" and "this is going to be my official
+# technique for practice in future"; added to the toolbelt at her word: "can
+# we also add the pin-wheel to our toolset and that this is something that
+# also should be intermittently reviewed by ramirez and the team for
+# optimisation." (open list item 294). First print. She places; the tool only
+# shows and counts. Read only: it never writes a file.
+#
+# By embedded-by-n, 23 November 2026.
 import json, os, sys
+
+# ── Colours ────────────────────────────────────────────────────────────────
 PINK, DIM, OFF = "\033[38;5;213m", "\033[2m", "\033[0m"
 if not sys.stdout.isatty(): PINK = DIM = OFF = ""
-DEFAULT = os.path.expanduser('~/GitHub/embedded-by-n/SIBIL/docs/write-up/clean-copy/grid-sweep/grid-cells_m.json')
+DEFAULT = os.path.expanduser(
+    '~/GitHub/embedded-by-n/SIBIL/docs/write-up/clean-copy/'
+    'grid-sweep/grid-cells_m.json')
+
+
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}piewheel ♥{end}")
+    print(f"{white}  Her pie-wheel grid: two frameworks crossed, "
+          f"every piece in its cell.{end}\n")
+    examples = [
+        ("Show the whole grid as counts:", "piewheel"),
+        ("Show a grid from another file:", "piewheel my-grid.json"),
+        ("Show the pieces in one cell (part of a word is enough):",
+         "piewheel cell feedback playful"),
+        ("Show only the empty cells (the openings):", "piewheel openings"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man piewheel{end}")
+
+
+# ── Read the grid ──────────────────────────────────────────────────────────
 a = sys.argv[1:]
-grid_file = next((x for x in a if x.endswith('.json')), DEFAULT); a = [x for x in a if not x.endswith('.json')]
+# The help page comes first, before any file is read.
+if a and a[0] in ("-h", "--help", "help"):
+    show_help()
+    sys.exit(0)
+grid_file = next((x for x in a if x.endswith('.json')), DEFAULT)
+a = [x for x in a if not x.endswith('.json')]
 g = json.load(open(grid_file))
 rows, cols = [], []
 for k in g:
     r, c = k.split('|', 1)
     if r not in rows: rows.append(r)
     if c not in cols: cols.append(c)
-def pick(w, names): return next((n for n in names if w.lower() in n.lower()), None)
+
+
+def pick(w, names):
+    return next((n for n in names if w.lower() in n.lower()), None)
+
+
+# ── Show it ────────────────────────────────────────────────────────────────
 print(f"{PINK}THE PIE-WHEEL{OFF}  {DIM}{os.path.basename(grid_file)}{OFF}")
 if a and a[0] == 'cell' and len(a) >= 3:
+    # One cell: the pieces placed in it.
     r, c = pick(a[1], rows), pick(a[2], cols)
-    if not r or not c: sys.exit(f"no such cell: rows {rows}, columns {cols}")
+    if not r or not c:
+        sys.exit(f"no such cell: rows {rows}, columns {cols}")
     items = g.get(f'{r}|{c}', [])
-    print(f"{PINK}{r} × {c}{OFF}: {len(items)} piece(s)" + ("  · an opening" if not items else ""))
+    print(f"{PINK}{r} × {c}{OFF}: {len(items)} piece(s)"
+          + ("  · an opening" if not items else ""))
     for i in items: print('  -', i)
 elif a and a[0] == 'openings':
+    # Only the empty cells, row by row.
     for r in rows:
         empty = [c for c in cols if not g.get(f'{r}|{c}')]
         if empty: print(f"  {r:22} {', '.join(empty)}")
 else:
+    # The whole grid: a count in each cell, "·" for an opening.
     w = max(len(r) for r in rows) + 2
     print(' ' * w + ''.join(f'{c[:10]:>11}' for c in cols))
     for r in rows:
-        print(f'{r:{w}}' + ''.join(f"{(str(len(g.get(f'{r}|{c}', []))) if g.get(f'{r}|{c}') else '·'):>11}" for c in cols))
-    print(f"{DIM}· = an opening.  piewheel cell <row> <column> shows the pieces.{OFF}")
+        counts = [str(len(g.get(f'{r}|{c}', [])))
+                  if g.get(f'{r}|{c}') else '·' for c in cols]
+        cells = ''.join(f"{n:>11}" for n in counts)
+        print(f'{r:{w}}' + cells)
+    print(f"{DIM}· = an opening.  piewheel cell <row> <column> shows the "
+          f"pieces.{OFF}")

@@ -1,26 +1,106 @@
 #!/usr/bin/env python3
-"""what-it-needs : reads the 🧝 Email Elves' grant requirements.md files and writes ONE new dated table
-(grants/what-it-needs_<date>.csv) with: can apply, status, closes, documents, word limits, AI rule.
-Never changes the tracker or any older file. embedded-by-n, 28 Nov 2026: "everything" (item 392)."""
-import re, glob, os, csv, datetime
-A = os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants/applications")
-OUT = os.path.expanduser(f"~/GitHub/embedded-by-n/research-agents/grants/what-it-needs_{datetime.date.today()}.csv")
-if os.path.exists(OUT): OUT = OUT.replace(".csv", datetime.datetime.now().strftime("_%H%M.csv"))
-def sec(t, name):
-    m = re.search(r"^##[^\n]*" + name + r"[^\n]*\n(.*?)(?=^## |\Z)", t, re.S | re.M)
-    return " ".join(m.group(1).split()) if m else ""
+"""what-it-needs : one table of what every grant asks for.
+Reads the 🧝 Email Elves' grant requirements.md files and writes ONE new
+dated table (grants/what-it-needs_<date>.csv) with: can apply, status,
+closes, documents, word limits, AI rule. Never changes the tracker or any
+older file. Asked for 28 Nov 2026: "everything" (item 392).
+
+Usage
+  what-it-needs           write today's table
+  what-it-needs --help    this help
+
+By embedded-by-n, 29 November 2026.
+"""
+import csv
+import datetime
+import glob
+import os
+import re
+import sys
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+END = "\033[0m"
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}what-it-needs ♥{END}")
+    print(f"{WHITE}  One new table of what every grant asks for.{END}\n")
+    for plain, command in [
+            ("Write today's table (older ones are kept):", "what-it-needs")]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man what-it-needs{END}")
+
+
+ARGS = sys.argv[1:]
+if ARGS and ARGS[0] in ("-h", "--help", "help"):
+    show_help()
+    sys.exit(0)
+if ARGS:
+    print(f"{PINK}what-it-needs: I don't know '{ARGS[0]}'.{END}"
+          " Try: what-it-needs --help")
+    sys.exit(1)
+
+
+# ── Where to read, and a new file name that never writes over an old one ─────
+
+GRANTS = os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants")
+APPLICATIONS = GRANTS + "/applications"
+OUT = f"{GRANTS}/what-it-needs_{datetime.date.today()}.csv"
+if os.path.exists(OUT):
+    OUT = OUT.replace(".csv", datetime.datetime.now().strftime("_%H%M.csv"))
+
+
+def section(text, name):
+    """The first ## heading containing name, as one line of text."""
+    match = re.search(r"^##[^\n]*" + name + r"[^\n]*\n(.*?)(?=^## |\Z)",
+                      text, re.S | re.M)
+    return " ".join(match.group(1).split()) if match else ""
+
+
+def grant_number(path):
+    """The number at the front of a grant's folder name, for sorting."""
+    name = os.path.basename(os.path.dirname(path))
+    return int(re.match(r"\d+", name).group())
+
+
+# ── One row per grant ────────────────────────────────────────────────────────
+
 rows = []
-for f in sorted(glob.glob(A + "/*/requirements.md"), key=lambda p: int(re.match(r"\d+", os.path.basename(os.path.dirname(p))).group())):
-    t = open(f).read(); d = os.path.basename(os.path.dirname(f))
-    sub = sec(t, "What to submit")
-    limits = sorted({int(n.replace(",", "")) for n in re.findall(r"(\d[\d,]*)\s*words", sub, re.I)})
-    can = sec(t, r"Can \w+ apply"); ai = sec(t, "Rules about AI")
-    rows.append({"#": d.split("-")[0], "folder": d, "title": t.splitlines()[0].lstrip("# ").strip(),
-        "can apply": (can.split()[0].rstrip(":.,") if can else ""), "status": sec(t, "Status now")[:160],
-        "key dates": sec(t, "Key dates")[:200], "documents needed": sec(t, "Documents needed")[:400],
+for req in sorted(glob.glob(APPLICATIONS + "/*/requirements.md"),
+                  key=grant_number):
+    text = open(req).read()
+    folder = os.path.basename(os.path.dirname(req))
+    submit = section(text, "What to submit")
+    # Every "<number> words" in the questions is a word limit.
+    limits = sorted({int(n.replace(",", ""))
+                     for n in re.findall(r"(\d[\d,]*)\s*words", submit, re.I)})
+    can = section(text, r"Can \w+ apply")
+    ai_rule = section(text, "Rules about AI")
+    rows.append({
+        "#": folder.split("-")[0],
+        "folder": folder,
+        "title": text.splitlines()[0].lstrip("# ").strip(),
+        "can apply": (can.split()[0].rstrip(":.,") if can else ""),
+        "status": section(text, "Status now")[:160],
+        "key dates": section(text, "Key dates")[:200],
+        "documents needed": section(text, "Documents needed")[:400],
         "word limits": ", ".join(map(str, limits)),
-        "AI rule": "not stated" if re.match(r"(?i)not (stated|found)", ai) else ai[:200],
-        "file": f})
+        "AI rule": ("not stated" if re.match(r"(?i)not (stated|found)", ai_rule)
+                    else ai_rule[:200]),
+        "file": req,
+    })
+
+
+# ── Write the table ──────────────────────────────────────────────────────────
+
 with open(OUT, "w", newline="") as fh:
-    w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
-print(f"\033[38;5;213m{len(rows)} grants written to {OUT}\033[0m")
+    writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+print(f"{PINK}{len(rows)} grants written to {OUT}{END}")

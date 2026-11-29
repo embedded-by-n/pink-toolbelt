@@ -1,13 +1,18 @@
 .TH WORDCOUNT 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-wordcount \- words and pages of a document, against a limit if you give one. No part needed.
+wordcount \- words and pages of a document, against a limit if you give one.
 .SH DESCRIPTION
 .nf
+Reads .md, .txt, .pdf and .docx. No part needed. Changes nothing.
 
-  wordcount <file> [more files...]            words, and pages for a PDF
-  wordcount <file> \-\-pages 10                 say how it stands against a page limit
-  wordcount <file> \-\-words 2000               say how it stands against a word limit
-Reads .md, .txt, .pdf and .docx. Changes nothing.
+Usage
+  wordcount <file> [more files...]     words, and pages for a PDF
+  wordcount <file> \-\-pages 10          how it stands against a page limit
+  wordcount <file> \-\-words 2000        how it stands against a word limit
+  wordcount \-\-help                     this help
+
+By embedded\-by\-n, 29 November 2026.
+
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

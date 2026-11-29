@@ -1,18 +1,104 @@
 #!/bin/sh
-# audio-check : keeps your Sony headphones in music mode, the laptop mic in use, and the volume where it was.
-# embedded-by-n, 29 Nov 2026: "this kind of friction is very distressing for me." Quiet: changes nothing that is already right.
-P='\033[38;5;213m'; O='\033[0m'; say(){ printf "${P}%s${O}\n" "$1"; }
-CARD=$(pactl list cards short 2>/dev/null | awk '/bluez_card/{print $2; exit}'); MAC=$(echo "${CARD#bluez_card.}" | tr _ :); KEEP="$HOME/.config/audio-check-volume"
-prof=$(pactl list cards 2>/dev/null | sed -n "/$CARD/,\$p" | grep -m1 "Active Profile" | awk '{print $3}')
-if [ -z "$CARD" ] || [ -z "$prof" ]; then say "Headphones not connected. Nothing to do."; exit 0; fi
-vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{print $2}')
-case "$prof" in
-  a2dp*) say "Headphones: music mode. Good."; [ -n "$vol" ] && echo "$vol" > "$KEEP" ;;
-  *) say "Headphones were in call mode. Switching back to music mode (a short gap in sound)."
-     pactl set-card-profile "$CARD" a2dp-sink 2>/dev/null || { bluetoothctl disconnect $MAC >/dev/null; sleep 3; bluetoothctl connect $MAC >/dev/null; sleep 5; }
-     [ -f "$KEEP" ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ "$(cat "$KEEP")"
-     say "Now: $(pactl list cards | sed -n "/$CARD/,\$p" | grep -m1 'Active Profile' | awk '{print $3}'), volume $(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2}')" ;;
+#
+# audio-check
+#   Keeps your Bluetooth headphones in music mode, the laptop microphone in use,
+#   and the volume where you left it. Changes nothing that is already right.
+#
+# Usage
+#   audio-check            check, and quietly fix anything wrong
+#   audio-check --help     this help
+#
+# By embedded-by-n, 29 November 2026.
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+PINK='\033[38;5;213m'
+WHITE='\033[97m'
+END='\033[0m'
+
+say()  { printf "${PINK}%s${END}\n" "$1"; }
+note() { printf "${WHITE}  %s${END}\n" "$1"; }
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+  say "audio-check"
+  note "Keeps your headphones in music mode and the laptop mic in use."
+  echo
+  say "  Check and fix:"
+  note "  audio-check"
+  exit 0
+fi
+
+
+# ── Find the headphones ──────────────────────────────────────────────────────
+
+# The Bluetooth headphones show up as a "card" whose name starts bluez_card.
+CARD=$(pactl list cards short 2>/dev/null \
+       | awk '/bluez_card/ { print $2; exit }')
+
+# The card name holds the headphones' address, with _ instead of :
+MAC=$(echo "${CARD#bluez_card.}" | tr _ :)
+
+# Where the last good volume is remembered between runs.
+VOLUME_FILE="$HOME/.config/audio-check-volume"
+
+if [ -z "$CARD" ]; then
+  say "Headphones not connected."
+  note "Nothing to do."
+  exit 0
+fi
+
+
+# ── Check the mode: music (a2dp) or phone call (headset) ─────────────────────
+
+MODE=$(pactl list cards | sed -n "/$CARD/,\$p" \
+       | grep -m1 "Active Profile" | awk '{ print $3 }')
+
+VOLUME=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{ print $2 }')
+
+case "$MODE" in
+
+  a2dp*)
+    say "Headphones: music mode."
+    note "Good."
+    [ -n "$VOLUME" ] && echo "$VOLUME" > "$VOLUME_FILE"
+    ;;
+
+  *)
+    say "Headphones were in call mode."
+    note "Switching back to music mode. There may be a short gap in sound."
+
+    # Try the quick way first; if that fails, reconnect them.
+    if ! pactl set-card-profile "$CARD" a2dp-sink 2>/dev/null; then
+      bluetoothctl disconnect "$MAC" > /dev/null
+      sleep 3
+      bluetoothctl connect "$MAC" > /dev/null
+      sleep 5
+    fi
+
+    # Put the volume back where it was.
+    if [ -f "$VOLUME_FILE" ]; then
+      wpctl set-volume @DEFAULT_AUDIO_SINK@ "$(cat "$VOLUME_FILE")"
+    fi
+    note "Fixed. Volume put back to where it was."
+    ;;
+
 esac
-src=$(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep node.name | grep -c alsa_input)
-if [ "$src" = 1 ]; then say "Microphone: laptop mic. Good."
-else id=$(wpctl status | grep -m1 "Digital Microphone" | grep -oE '[0-9]+\.' | head -1 | tr -d .); wpctl set-default "$id"; say "Microphone switched to the laptop mic."; fi
+
+
+# ── Check the microphone is the laptop's own ─────────────────────────────────
+
+MIC=$(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep node.name)
+
+if echo "$MIC" | grep -q alsa_input; then
+  say "Microphone: laptop mic."
+  note "Good."
+else
+  LAPTOP_MIC=$(wpctl status | grep -m1 "Digital Microphone" \
+               | grep -oE '[0-9]+\.' | head -1 | tr -d .)
+  wpctl set-default "$LAPTOP_MIC"
+  say "Microphone switched to the laptop mic."
+fi

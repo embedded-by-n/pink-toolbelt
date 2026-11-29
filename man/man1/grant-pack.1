@@ -1,0 +1,30 @@
+.TH GRANT-PACK 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
+.SH NAME
+grant\-pack \- builds an application pack for one grant, ready to write into.
+.SH DESCRIPTION
+.nf
+It uses the grant\(aqs requirements.md and YOUR library. It refuses unless the
+requirements were double checked: requirements.md must carry a line
+"VERIFIED: <date> <by whom>". No AI writes anything: the pack holds the
+funder\(aqs questions, word limits, documents, the AI rule, and your own
+passages (word for word, with sources) under each question.
+
+Usage
+  grant\-pack 11                    pack for grant 11
+  grant\-pack 11 \-\-project sibil    the same, with that project\(aqs words too
+                                   (sibil, abel, soiree, course, audio, lcars)
+  grant\-pack status                which grants are verified, which have packs
+  grant\-pack verify 11 "by whom"   stamp grant 11 as checked
+                                   (only after the check is really done)
+  grant\-pack \-\-help                this help
+
+Packs go to grants/applications/<#>\-<name>/pack_<date>.md
+(a new file each time; older ones kept).
+
+By embedded\-by\-n, 29 November 2026.
+
+.fi
+.SH SEE ALSO
+.BR toolbelt (1)
+.SH AUTHOR
+embedded\-by\-n

@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-# TALLY : how many tokens each chat and each part used, by model, straight from the records. No part needed.
+# TALLY : how many tokens each chat and each part used, by model, straight
+# from the records. No part needed. Read only: it never writes a file.
 #
+# Usage:
 #   tally               today
 #   tally yesterday
 #   tally 2026-11-22    a day
-# Counts every model reply once, in the main chats and in the parts they started.
+#   tally --help        the help page
+#
+# Counts every model reply once, in the main chats and in the parts they
+# started.
+#
+# By embedded-by-n, 22 November 2026.
 import sys, os, json, glob, time, calendar, collections, re
 
 HOME = os.path.expanduser("~")
@@ -12,28 +19,61 @@ ROOT = os.path.join(HOME, ".claude", "projects")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
 
 
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}tally ♥{end}")
+    print(f"{white}  How many tokens each chat and part used, by model."
+          f"{end}\n")
+    examples = [
+        ("Count today:", "tally"),
+        ("Count yesterday:", "tally yesterday"),
+        ("Count one day:", "tally 2026-11-22"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man tally{end}")
+
+
+# ── Small helpers ──────────────────────────────────────────────────────────
 def say(t):
     print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
 
 
 def local_day(ts):
     try:
-        return time.strftime("%Y-%m-%d", time.localtime(calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S"))))
+        # The record's time is UTC; turn it into a local day.
+        utc = time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")
+        return time.strftime("%Y-%m-%d",
+                             time.localtime(calendar.timegm(utc)))
     except (ValueError, TypeError):
         return ""
 
 
 def k(n):
-    return f"{n/1e6:.1f}M" if n >= 1e6 else (f"{n/1e3:.0f}k" if n >= 1e3 else str(n))
+    # A short count: 1.2M, 340k, or the plain number.
+    return (f"{n/1e6:.1f}M" if n >= 1e6
+            else (f"{n/1e3:.0f}k" if n >= 1e3 else str(n)))
 
 
+# ── Count the replies ──────────────────────────────────────────────────────
 def main():
     arg = (sys.argv[1:] or ["today"])[0]
-    day = time.strftime("%Y-%m-%d") if arg == "today" else (time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)) if arg == "yesterday" else arg)
+    # The help page comes first, before any record is read.
+    if arg in ("-h", "--help", "help"):
+        show_help()
+        return 0
+    # Which day: today, yesterday, or the date given.
+    yesterday = time.strftime("%Y-%m-%d",
+                              time.localtime(time.time() - 86400))
+    day = (time.strftime("%Y-%m-%d") if arg == "today"
+           else (yesterday if arg == "yesterday" else arg))
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-        say("use: tally | tally yesterday | tally 2026-11-22")
+        say(f"tally: I don't know '{arg}'. Try: tally --help")
         return 1
-    start = calendar.timegm(time.strptime(day, "%Y-%m-%d")) - 14 * 3600        # files touched around that day
+    # Only files touched around that day are opened.
+    start = calendar.timegm(time.strptime(day, "%Y-%m-%d")) - 14 * 3600
     rows = collections.defaultdict(lambda: collections.Counter())
     names, seen = {}, set()
     for path in glob.glob(os.path.join(ROOT, "**", "*.jsonl"), recursive=True):
@@ -42,7 +82,9 @@ def main():
                 continue
         except OSError:
             continue
-        part = "/subagents/" in path or os.path.basename(path).startswith("agent-")
+        # A part's record lives under subagents/ or is named agent-*.
+        part = ("/subagents/" in path
+                or os.path.basename(path).startswith("agent-"))
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 if '"customTitle"' in line:
@@ -64,26 +106,42 @@ def main():
                     continue
                 seen.add(mid)
                 u = msg.get("usage") or {}
-                key = ((o.get("sessionId") or "")[:8], "parts" if (part or o.get("isSidechain")) else "chat", (msg.get("model") or "?").replace("claude-", ""))
+                # One row per chat, who (chat or parts) and model.
+                who = "parts" if (part or o.get("isSidechain")) else "chat"
+                model = (msg.get("model") or "?").replace("claude-", "")
+                key = ((o.get("sessionId") or "")[:8], who, model)
                 r = rows[key]
-                r["in"] += u.get("input_tokens", 0); r["out"] += u.get("output_tokens", 0)
-                r["read"] += u.get("cache_read_input_tokens", 0); r["write"] += u.get("cache_creation_input_tokens", 0)
+                r["in"] += u.get("input_tokens", 0)
+                r["out"] += u.get("output_tokens", 0)
+                r["read"] += u.get("cache_read_input_tokens", 0)
+                r["write"] += u.get("cache_creation_input_tokens", 0)
                 r["replies"] += 1
+    # ── Print the table ──
     if not rows:
         say(f"tally: nothing found for {day}.")
         return 0
     say(f"Tokens used on {day} (from the records on this laptop)")
-    say(f"  {'chat':<34} {'who':<6} {'model':<12} {'replies':>7} {'new in':>8} {'out':>8} {'re-read':>9} {'stored':>8}")
+    say(f"  {'chat':<34} {'who':<6} {'model':<12} {'replies':>7} "
+        f"{'new in':>8} {'out':>8} {'re-read':>9} {'stored':>8}")
     tot = collections.Counter()
-    for (sid, who, model), r in sorted(rows.items(), key=lambda x: -(x[1]["read"] + x[1]["write"] + x[1]["out"])):
+    # Biggest first.
+    order = sorted(rows.items(),
+                   key=lambda x: -(x[1]["read"] + x[1]["write"] + x[1]["out"]))
+    for (sid, who, model), r in order:
         label = (names.get(sid, "") + " " + sid).strip()[:34]
-        say(f"  {label:<34} {who:<6} {model:<12} {r['replies']:>7} {k(r['in']):>8} {k(r['out']):>8} {k(r['read']):>9} {k(r['write']):>8}")
+        say(f"  {label:<34} {who:<6} {model:<12} {r['replies']:>7} "
+            f"{k(r['in']):>8} {k(r['out']):>8} {k(r['read']):>9} "
+            f"{k(r['write']):>8}")
         for a in r:
             tot[(model, a)] += r[a]
     say("  By model:")
     for model in sorted({m for m, _ in tot}):
-        say(f"    {model:<14} out {k(tot[(model, 'out')]):>7}   re-read {k(tot[(model, 're' + 'ad')]):>8}   stored {k(tot[(model, 'write')]):>7}   new in {k(tot[(model, 'in')]):>7}")
-    say("  're-read' is the chat reading itself again on each message (cheap per token, but it adds up in long chats).")
+        say(f"    {model:<14} out {k(tot[(model, 'out')]):>7}   "
+            f"re-read {k(tot[(model, 're' + 'ad')]):>8}   "
+            f"stored {k(tot[(model, 'write')]):>7}   "
+            f"new in {k(tot[(model, 'in')]):>7}")
+    say("  're-read' is the chat reading itself again on each message "
+        "(cheap per token, but it adds up in long chats).")
     return 0
 
 

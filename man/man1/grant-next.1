@@ -1,9 +1,18 @@
 .TH GRANT-NEXT 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-grant\-next \- the grants closing soonest that you can apply for, each with what it needs. Default 3. By embedded\-by\-n.
+grant\-next \- the grants closing soonest that you can apply for.
 .SH DESCRIPTION
 .nf
-Reads the newest local tracker copy and the newest what\-it\-needs table. Changes nothing.
+Shows each one with what it needs. Reads the newest local tracker copy
+and the newest what\-it\-needs table. Changes nothing.
+
+Usage
+  grant\-next            the next 3
+  grant\-next 5          the next 5
+  grant\-next \-\-help     this help
+
+By embedded\-by\-n, 29 November 2026.
+
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

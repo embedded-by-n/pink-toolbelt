@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+# seecode
+#   Opens one of your tools (or any file) in its own window, coloured by
+#   meaning, with line numbers. Pink and purple on dark (the Dracula theme).
+#
+# Usage
+#   seecode focus          a tool from the toolbelt, by name
+#   seecode <file>         any file
+#   seecode --help         this help
+#   Inside: arrows scroll, / searches, q closes.
+#
+# By embedded-by-n, 29 November 2026.
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+P='\033[38;5;213m'
+W='\033[97m'
+O='\033[0m'
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+if [ "$1" = "-h" ] || [ "$1" = "--help" ] || [ "$1" = "help" ]; then
+  ex() { printf "${P}  %s${O}\n${W}    %s${O}\n" "$1" "$2"; }
+  printf "${P}seecode ♥${O}\n"
+  printf "${W}  Opens a tool or file in its own window, coloured.${O}\n\n"
+  ex "Look at a tool from the toolbelt:"   "seecode focus"
+  ex "Look at any file:"                   "seecode notes.md"
+  ex "Inside: scroll, search, close:"      "arrows      /      q"
+  printf "\n${P}  More:${O} ${W}man seecode${O}\n"
+  exit 0
+fi
+
+# Nothing given: show how to use it.
+[ -z "$1" ] && {
+  printf "${P}seecode${O}\n${W}  seecode <tool or file>${O}\n"
+  exit 1
+}
+
+
+# ── Find the file ────────────────────────────────────────────────────────────
+
+# A tool name becomes the real file behind it.
+FILE=$1
+[ -f "$FILE" ] || FILE=$(readlink -f "$(command -v "$1")")
+
+# Not a file and not a tool.
+[ -f "$FILE" ] || {
+  printf "${P}seecode: I don't know '%s'. Try: seecode --help${O}\n" "$1"
+  exit 1
+}
+
+
+# ── Open it in its own window ────────────────────────────────────────────────
+
+setsid -f alacritty --title "seecode: $1" \
+  -e bat --theme=Dracula --style=numbers,header,grid --paging=always "$FILE" \
+  > /dev/null 2>&1

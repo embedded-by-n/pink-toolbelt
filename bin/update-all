@@ -1,9 +1,67 @@
 #!/bin/sh
-# update-all : system packages (pacman) AND flatpak apps (Proton etc.), then the audio check.
-# embedded-by-n, 29 Nov 2026: "can you help to remind me from now on to update both like that". You type your password; nothing is stored.
+#
+# update-all
+#   Updates the system packages (pacman) AND the flatpak apps (Proton etc.),
+#   then runs the audio check. You type your password; nothing is stored.
+#   Asked for 29 Nov 2026: "can you help to remind me from now on to update
+#   both like that".
+#
+# Usage
+#   update-all             update everything
+#   update-all --help      this help
+#
+# By embedded-by-n, 29 November 2026.
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+P='\033[38;5;213m'
+W='\033[97m'
+O='\033[0m'
+
+
+# ── Help, and words it does not know ─────────────────────────────────────────
+
+case "$1" in
+  -h|--help|help)
+    ex() { printf "${P}  %s${O}\n${W}    %s${O}\n" "$1" "$2"; }
+    printf "${P}update-all ♥${O}\n"
+    printf "${W}  Updates the system and flatpak apps, then the audio.${O}\n\n"
+    ex "Update everything (asks for your password):"  "update-all"
+    printf "\n${P}  More:${O} ${W}man update-all${O}\n"
+    exit 0
+    ;;
+  "")
+    ;;
+  *)
+    printf "${P}update-all: I don't know '%s'. Try: update-all --help${O}\n" \
+      "$1"
+    exit 1
+    ;;
+esac
+
 pinkbanner UPDATE "system + flatpak + audio check"
-P='\033[38;5;213m'; O='\033[0m'
-printf "${P}1 of 3: system packages (pacman). A snapshot is taken first, so this can be rolled back.${O}\n"
-sudo pacman -Syu || { printf "${P}pacman stopped. Nothing else was run.${O}\n"; exit 1; }
-printf "${P}2 of 3: flatpak apps${O}\n"; flatpak update
-printf "${P}3 of 3: audio check${O}\n"; audio-check
+
+
+# ── 1 of 3: system packages ──────────────────────────────────────────────────
+
+printf "${P}1 of 3: system packages (pacman). "
+printf "A snapshot is taken first, so this can be rolled back.${O}\n"
+
+# If pacman stops, nothing else runs.
+sudo pacman -Syu || {
+  printf "${P}pacman stopped. Nothing else was run.${O}\n"
+  exit 1
+}
+
+
+# ── 2 of 3: flatpak apps ─────────────────────────────────────────────────────
+
+printf "${P}2 of 3: flatpak apps${O}\n"
+flatpak update
+
+
+# ── 3 of 3: audio check ──────────────────────────────────────────────────────
+
+printf "${P}3 of 3: audio check${O}\n"
+audio-check

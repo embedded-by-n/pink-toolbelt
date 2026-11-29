@@ -1,40 +1,210 @@
 #!/bin/sh
-# focus : Brain.fm focus music from YouTube, sound only, no browser. embedded-by-n, 29 Nov 2026.
-#   focus                 start           focus stop        stop
-#   focus louder | quieter               5% steps (gentle)  focus vol 40      set to 40%
-#   focus save            keep this volume as your preset (used every time focus starts)
-#   focus pause           pause/resume    focus next        next track
-#   focus matrix [pink|purple] [live]    music + the matrix full screen (live = see the work happening)
-P='\033[38;5;213m'; O='\033[0m'; say(){ printf "${P}%s${O}\n" "$1"; }
-SOCK=/run/user/$(id -u)/focus.sock; PRESET="$HOME/.config/focus-volume"
-banner(){ pinkbanner FOCUS "welcome to focus   ♪  no browser, no ads"; printf "${P}%s${O}\n" \
-"  focus louder | quieter   gentle 5% steps     focus vol 40   exact level" \
-"  focus pause | next       pause / next track  focus matrix [pink]   the rain" \
-"  focus save               keep this volume    focus stop     quiet again" \
-"  man focus                the full manual" \
-""; }
-running(){ pgrep -f "mpv --no-video --title=focus" >/dev/null; }
-curvol(){ i=$(sid); [ -n "$i" ] && pactl list sink-inputs | awk -v id="#$i" '$0~"^Sink Input "id"$"{f=1} f&&/Volume:/{gsub("%","",$5); print $5; exit}'; }
-sid(){ pactl list sink-inputs | awk '/^Sink Input #/{id=substr($3,2)} /application.name = "mpv"/{print id; exit}'; }
-ipc(){ [ -S "$SOCK" ] && python3 -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect('$SOCK');s.send((sys.argv[1]+'\n').encode())" "$1" 2>/dev/null; }
-start(){ running && { [ "$1" = quiet ] || say "Focus music is already playing. (focus stop to end it)"; return 0; }
-  command -v mpv >/dev/null && command -v yt-dlp >/dev/null || { say "Needs mpv and yt-dlp first: sudo pacman -Syu mpv yt-dlp"; exit 1; }
+#
+# focus
+#   Brain.fm focus music from YouTube, sound only, no browser.
+#
+# Usage
+#   focus                       start
+#   focus stop                  stop
+#   focus louder | quieter      5% steps (gentle)
+#   focus vol 40                set to 40%
+#   focus save                  keep this volume as your preset
+#                               (used every time focus starts)
+#   focus pause                 pause/resume
+#   focus next                  next track
+#   focus matrix [pink|purple] [live]
+#                               music + the matrix full screen
+#                               (live = see the work happening)
+#
+# By embedded-by-n, 29 November 2026.
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+P='\033[38;5;213m'
+O='\033[0m'
+
+say() { printf "${P}%s${O}\n" "$1"; }
+
+
+# ── Where things live ────────────────────────────────────────────────────────
+
+# The music player listens for commands (pause, next) on this socket.
+SOCK=/run/user/$(id -u)/focus.sock
+
+# The volume you saved with "focus save".
+PRESET="$HOME/.config/focus-volume"
+
+
+# ── Welcome screen ───────────────────────────────────────────────────────────
+
+banner() {
+  pinkbanner FOCUS "welcome to focus   ♪  no browser, no ads"
+  # Each screen line is written in two halves to keep the code narrow.
+  printf "${P}%s${O}\n" \
+    "  focus louder | quieter   gentle 5% steps     "\
+"focus vol 40   exact level" \
+    "  focus pause | next       pause / next track  "\
+"focus matrix [pink]   the rain" \
+    "  focus save               keep this volume    "\
+"focus stop     quiet again" \
+    "  man focus                the full manual" \
+    ""
+}
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+help() {
+  W='\033[97m'
+  printf "${P}focus ♥${O}\n"
+  printf "${W}  Focus music from YouTube. Sound only, no browser.${O}\n\n"
+
+  # One example: a pink plain sentence, the white command under it.
+  ex() { printf "${P}  %s${O}\n${W}    %s${O}\n" "$1" "$2"; }
+
+  ex "Start the music:"                         "focus"
+  ex "Turn it up or down a little:"             "focus louder     focus quieter"
+  ex "Set an exact volume:"                     "focus vol 40"
+  ex "Keep this volume for next time:"          "focus save"
+  ex "Pause, or skip to the next track:"        "focus pause      focus next"
+  ex "Music with the rain, showing your work:"  "focus matrix pink live"
+  ex "Stop:"                                    "focus stop"
+  printf "\n${P}  More:${O} ${W}man focus${O}\n"
+}
+
+
+# ── Small helpers ────────────────────────────────────────────────────────────
+
+# Is the focus music player running?
+running() { pgrep -f "mpv --no-video --title=focus" >/dev/null; }
+
+# The player's number in the sound system (its "sink input").
+sid() {
+  pactl list sink-inputs \
+    | awk '/^Sink Input #/ { id = substr($3, 2) }
+           /application.name = "mpv"/ { print id; exit }'
+}
+
+# The player's volume right now, in percent.
+curvol() {
+  i=$(sid)
+  [ -n "$i" ] && pactl list sink-inputs \
+    | awk -v id="#$i" '$0 ~ "^Sink Input "id"$" { f = 1 }
+                       f && /Volume:/ { gsub("%", "", $5); print $5; exit }'
+}
+
+# Send one command (like "cycle pause") to the player.
+ipc() {
+  [ -S "$SOCK" ] && python3 -c "import socket,sys
+s=socket.socket(socket.AF_UNIX);s.connect('$SOCK')
+s.send((sys.argv[1]+'\n').encode())" "$1" 2>/dev/null
+}
+
+
+# ── Start the music ──────────────────────────────────────────────────────────
+
+start() {
+  # Already playing: say so (unless asked to be quiet) and stop here.
+  running && {
+    [ "$1" = quiet ] \
+      || say "Focus music is already playing. (focus stop to end it)"
+    return 0
+  }
+
+  # The player and the YouTube reader must be installed.
+  command -v mpv >/dev/null && command -v yt-dlp >/dev/null || {
+    say "Needs mpv and yt-dlp first: sudo pacman -Syu mpv yt-dlp"
+    exit 1
+  }
+
+  # Make sure the headphones are in music mode.
   audio-check >/dev/null 2>&1
-  setsid -f mpv --no-video --title=focus --pause --input-ipc-server="$SOCK" --loop-playlist "ytdl://ytsearch5:Brain.fm 30 minute focus" >/dev/null 2>&1
+
+  # Start the player in the background, paused.
+  setsid -f mpv --no-video --title=focus --pause \
+    --input-ipc-server="$SOCK" --loop-playlist \
+    "ytdl://ytsearch5:Brain.fm 30 minute focus" >/dev/null 2>&1
+
   # starts paused, sets your preset volume, THEN plays: no jump in your ears
-  n=0; while [ -z "$(sid)" ] && [ $n -lt 60 ]; do sleep 0.5; n=$((n+1)); done
-  [ -f "$PRESET" ] && [ -n "$(sid)" ] && pactl set-sink-input-volume "$(sid)" "$(cat "$PRESET")%"
+  # Wait up to 30 seconds for the player to appear.
+  n=0
+  while [ -z "$(sid)" ] && [ $n -lt 60 ]; do
+    sleep 0.5
+    n=$((n+1))
+  done
+
+  # Set your saved volume, then press play.
+  [ -f "$PRESET" ] && [ -n "$(sid)" ] \
+    && pactl set-sink-input-volume "$(sid)" "$(cat "$PRESET")%"
   ipc "set pause no"
-  banner; say "  ▶ playing: Brain.fm focus music (sound only)"; }
+
+  banner
+  say "  ▶ playing: Brain.fm focus music (sound only)"
+}
+
+
+# ── What you asked for ───────────────────────────────────────────────────────
+
 case "$1" in
-  "") start ;;
-  stop) pkill -f "mpv --no-video --title=focus" && say "Focus music stopped." ;;
-  louder|up) i=$(sid); [ -n "$i" ] && pactl set-sink-input-volume "$i" +5% && say "A little louder." ;;
-  quieter|down) i=$(sid); [ -n "$i" ] && pactl set-sink-input-volume "$i" -5% && say "A little quieter." ;;
-  vol) i=$(sid); [ -n "$i" ] && [ -n "$2" ] && pactl set-sink-input-volume "$i" "$2%" && say "Volume $2%." ;;
-  save) v=$(curvol); [ -n "$v" ] && echo "$v" > "$PRESET" && say "Saved: focus will always start at $v%." || say "Start focus first, set the volume you like, then: focus save" ;;
-  pause) ipc "cycle pause" && say "Paused / playing." || say "Pause works after the next 'focus stop' then 'focus'." ;;
-  next) ipc "playlist-next" && say "Next track." || say "Next works after the next 'focus stop' then 'focus'." ;;
-  matrix) start quiet; setsid -f alacritty -o 'window.startup_mode="Fullscreen"' -o 'colors.primary.background="#000000"' -e matrix ${2:-green} $3 >/dev/null 2>&1 ;;
-  *) sed -n 2,6p "$0" | sed 's/^# //' ;;
+
+  "")
+    start
+    ;;
+
+  stop)
+    pkill -f "mpv --no-video --title=focus" && say "Focus music stopped."
+    ;;
+
+  louder|up)
+    i=$(sid)
+    [ -n "$i" ] && pactl set-sink-input-volume "$i" +5% \
+      && say "A little louder."
+    ;;
+
+  quieter|down)
+    i=$(sid)
+    [ -n "$i" ] && pactl set-sink-input-volume "$i" -5% \
+      && say "A little quieter."
+    ;;
+
+  vol)
+    i=$(sid)
+    [ -n "$i" ] && [ -n "$2" ] && pactl set-sink-input-volume "$i" "$2%" \
+      && say "Volume $2%."
+    ;;
+
+  save)
+    v=$(curvol)
+    [ -n "$v" ] && echo "$v" > "$PRESET" \
+      && say "Saved: focus will always start at $v%." \
+      || say "Start focus first, set the volume you like, then: focus save"
+    ;;
+
+  pause)
+    ipc "cycle pause" && say "Paused / playing." \
+      || say "Pause works after the next 'focus stop' then 'focus'."
+    ;;
+
+  next)
+    ipc "playlist-next" && say "Next track." \
+      || say "Next works after the next 'focus stop' then 'focus'."
+    ;;
+
+  matrix)
+    # Music, plus the rain in a full-screen black window.
+    start quiet
+    setsid -f alacritty -o 'window.startup_mode="Fullscreen"' \
+      -o 'colors.primary.background="#000000"' \
+      -e matrix ${2:-green} $3 >/dev/null 2>&1
+    ;;
+
+  -h|--help|help)
+    help
+    ;;
+
+  *)
+    printf "${P}focus: I don't know '%s'.${O} Try: focus --help\n" "$1"
+    ;;
+
 esac

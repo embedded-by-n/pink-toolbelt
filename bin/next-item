@@ -1,6 +1,55 @@
 #!/bin/sh
-# next-item "text" : adds a line to open-items.md with the next free number, so no chat counts by hand.
-F="$HOME/GitHub/embedded-by-n/research-agents/open-items.md"; P='\033[38;5;213m'; O='\033[0m'
-[ -z "$1" ] && { printf "${P}Usage: next-item \"what it is (her words in quotes)\"${O}\n"; exit 1; }
-n=$(grep -oE '^(- )?\*\*[0-9]{3,4}\*\*|^[0-9]{3,4}\. ' "$F" | grep -oE '[0-9]+' | sort -n | tail -1); n=$((n+1))
-printf '\n- **%s** (%s): %s\n' "$n" "$(date '+%-d %b %Y')" "$*" >> "$F"; printf "${P}Added item %s${O}\n" "$n"
+#
+# next-item
+#   Adds a line to open-items.md with the next free number, so no chat
+#   counts by hand.
+#
+# Usage
+#   next-item "text"       add an item with the next number
+#   next-item --help       this help
+#
+# By embedded-by-n, 29 November 2026.
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+P='\033[38;5;213m'
+W='\033[97m'
+O='\033[0m'
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+if [ "$1" = "-h" ] || [ "$1" = "--help" ] || [ "$1" = "help" ]; then
+  ex() { printf "${P}  %s${O}\n${W}    %s${O}\n" "$1" "$2"; }
+  printf "${P}next-item ♥${O}\n"
+  printf "${W}  Adds an item to open-items.md with the next number.${O}\n\n"
+  ex "Add an item (her words in quotes):"  'next-item "fix the lamp"'
+  printf "\n${P}  More:${O} ${W}man next-item${O}\n"
+  exit 0
+fi
+
+
+# ── The list, and what to add ────────────────────────────────────────────────
+
+ITEMS_FILE="$HOME/GitHub/embedded-by-n/research-agents/open-items.md"
+
+[ -z "$1" ] && {
+  printf "${P}Usage: next-item \"what it is (her words in quotes)\"${O}\n"
+  exit 1
+}
+
+
+# ── Find the biggest number so far, and add one ──────────────────────────────
+
+# Items look like "- **391**" or "391. ".
+n=$(grep -oE '^(- )?\*\*[0-9]{3,4}\*\*|^[0-9]{3,4}\. ' "$ITEMS_FILE" \
+    | grep -oE '[0-9]+' | sort -n | tail -1)
+n=$((n+1))
+
+
+# ── Add the line, with today's date ──────────────────────────────────────────
+
+printf '\n- **%s** (%s): %s\n' "$n" "$(date '+%-d %b %Y')" "$*" \
+  >> "$ITEMS_FILE"
+printf "${P}Added item %s${O}\n" "$n"

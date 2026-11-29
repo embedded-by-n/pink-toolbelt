@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-# CHATS : which chats (windows) there are, what each is called, how big it has grown, and when it last moved.
-# embedded-by-n, 22 November 2026: "i also want rules for how the what windows function because i keep making more and more."
+# CHATS : which chats (windows) there are, what each is called, how big it
+# has grown, and when it last moved. Read only: it changes nothing.
 #
+# Usage:
 #   chats            chats that moved in the last 24 hours
 #   chats 72         ... in the last 72 hours
-# A big, old chat costs more on every message, because it reads itself again each time. Changes nothing.
+#   chats --help     the help page
+#
+# A big, old chat costs more on every message, because it reads itself again
+# each time.
+#
+# Where it came from, 22 November 2026: "i also want rules for how the what
+# windows function because i keep making more and more."
+#
+# By embedded-by-n, 22 November 2026.
 import sys, os, re, glob, time, json
 
 HOME = os.path.expanduser("~")
@@ -12,12 +21,30 @@ ROOT = os.path.join(HOME, ".claude", "projects")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
 
 
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}chats ♥{end}")
+    print(f"{white}  Which chats there are, their names, size and last move."
+          f"{end}\n")
+    examples = [
+        ("Chats that moved in the last 24 hours:", "chats"),
+        ("Chats that moved in the last 72 hours:", "chats 72"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man chats{end}")
+
+
+# ── Small helpers ──────────────────────────────────────────────────────────
 def say(t):
     print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
 
 
+# ── Look inside one chat record ────────────────────────────────────────────
 def look(path):
-    """Name, model last used, first words she typed, and the time of the first line."""
+    """Name, model last used, first words she typed, time of the first line."""
     name = model = first = started = ""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -26,15 +53,20 @@ def look(path):
                     m = re.search(r'"timestamp"\s*:\s*"([^"]+)"', line)
                     if m:
                         started = m.group(1)
-                if not first and '"type":"user"' in line and '"isMeta":true' not in line:
+                # The first real thing she typed (not a system line).
+                if (not first and '"type":"user"' in line
+                        and '"isMeta":true' not in line):
                     try:
-                        c = (json.loads(line).get("message") or {}).get("content")
-                        if isinstance(c, str) and not c.startswith(("<", "[", "Caveat")):
+                        c = (json.loads(line).get("message") or {}
+                             ).get("content")
+                        if (isinstance(c, str)
+                                and not c.startswith(("<", "[", "Caveat"))):
                             first = " ".join(c.split())[:60]
                     except ValueError:
                         pass
                 if i > 400 and first:
                     break
+        # Name and model come from the last 300 kB of the record.
         size = os.path.getsize(path)
         with open(path, "rb") as f:
             f.seek(max(0, size - 300_000))
@@ -48,8 +80,14 @@ def look(path):
     return name, model, first, started
 
 
+# ── List the chats ─────────────────────────────────────────────────────────
 def main():
-    hours = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 24
+    # The help page comes first, before any record is read.
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help", "help"):
+        show_help()
+        return 0
+    hours = (int(sys.argv[1])
+             if len(sys.argv) > 1 and sys.argv[1].isdigit() else 24)
     now = time.time()
     rows = []
     for path in glob.glob(os.path.join(ROOT, "*", "*.jsonl")):
@@ -61,24 +99,39 @@ def main():
             continue
         rows.append((mt, size, path))
     rows.sort(reverse=True)
+    # Names given with handover win over the chat's own title.
     named = {}
+    names_file = os.path.join(HOME, ".claude", "handover", "names.tsv")
     try:
-        for line in open(os.path.join(HOME, ".claude", "handover", "names.tsv"), encoding="utf-8"):
+        for line in open(names_file, encoding="utf-8"):
             sid, nm = line.split("\t")[:2]; named[sid[:8]] = nm
     except OSError:
         pass
+    # How many chat windows are open right now (one socket each).
+    socks = f"/run/user/{os.getuid()}/cc-socks"
     try:
-        open_now = len([s for s in os.listdir(f"/run/user/{os.getuid()}/cc-socks") if s.endswith(".sock")])
+        open_now = len([s for s in os.listdir(socks) if s.endswith(".sock")])
     except OSError:
         open_now = None
-    say(f"Chats that moved in the last {hours} hours: {len(rows)}" + (f"   (chat windows open right now: {open_now})" if open_now is not None else ""))
-    say(f"  {'last moved':<12} {'size':>7}  {'model':<10} {'id':<9} name, or the first thing you typed")
+    # ── Print the table ──
+    say(f"Chats that moved in the last {hours} hours: {len(rows)}"
+        + (f"   (chat windows open right now: {open_now})"
+           if open_now is not None else ""))
+    say(f"  {'last moved':<12} {'size':>7}  {'model':<10} {'id':<9} "
+        "name, or the first thing you typed")
     for mt, size, path in rows:
         name, model, first, _ = look(path)
         ago = now - mt
-        when = "just now" if ago < 120 else (f"{int(ago // 60)} min ago" if ago < 3600 else f"{ago / 3600:.1f} h ago")
-        say(f"  {when:<12} {size / 1048576:>5.1f}MB  {model[:10]:<10} {os.path.basename(path)[:8]:<9} {named.get(os.path.basename(path)[:8]) or name or first or '(no words of yours yet)'}")
-    say("  A chat over about 2 MB is long: starting a fresh one for the next job saves the most.")
+        when = ("just now" if ago < 120
+                else (f"{int(ago // 60)} min ago" if ago < 3600
+                      else f"{ago / 3600:.1f} h ago"))
+        sid = os.path.basename(path)[:8]
+        label = (named.get(os.path.basename(path)[:8]) or name or first
+                 or '(no words of yours yet)')
+        say(f"  {when:<12} {size / 1048576:>5.1f}MB  {model[:10]:<10} "
+            f"{sid:<9} {label}")
+    say("  A chat over about 2 MB is long: starting a fresh one for the next "
+        "job saves the most.")
     return 0
 
 

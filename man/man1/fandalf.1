@@ -1,45 +1,69 @@
 .TH FANDALF 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-fandalf \- "YOU SHALL NOT PASS!"
+fandalf \- "YOU SHALL NOT PASS!" The guard on which AI model a part may run:
 .SH DESCRIPTION
 .nf
-embedded\-by\-n, 23 November 2026: "I also want FANDALF who says \(aqYOU SHAL NOT PASS!" and is just a little
-script which blocks use of fable without my permission."
-The same night: "i also want fandalf to have an emoji and an algedonic, if someone tries to, it is
-sent to me as a notification. i want to use some kind of analogy too, like in systems of passage and
-access to do something, like the part has to come with a seal from the queen which is me."
-And on time: "60 minutes feels long. what about a time predicted by the part for the estimated token
-consumption, which starts once they have their turn on the round about and then they can apply for
-extra time within reason if it over runs? they can then ask main chat for approval once, and beyond
-that, they must me again."
+a part that would start on Fable needs the Captain\(aqs seal.
 
-What it does: the program (Claude Code) runs `fandalf hook` before any part is started. A part that
-would run on Fable passes only if it carries the Captain\(aqs seal. Without one it is turned back, and
-You get a notification at once (the algedonic). Everything not on Fable passes untouched.
+Usage:
+  fandalf seal <part> <minutes> [what it is for]
+                  the Captain\(aqs seal for one part, for the time the part
+                  has estimated. Asks the passphrase in a pop\-up. If no
+                  minutes are given: 20.
+                  Example:  fandalf seal reference\-checker 25 the Wiener
+                            pages, about 300k tokens
+  fandalf seal all <minutes> [what it is for]   a seal for every part
+  fandalf open <minutes> [what it is for]       the same as:
+                                                fandalf seal all ...
+  fandalf extend <part> [minutes]   (the main chat, once per seal) a little
+                                    more time
+  fandalf close            break every seal now
+  fandalf status           which parts carry a seal, how long is left, and
+                           for what
+  fandalf log              the last 20 times Fandalf was asked
+  fandalf set              choose or change the passphrase (asked in a
+                           pop\-up, never in a chat)
+  fandalf emoji <symbol>   choose Fandalf\(aqs emoji (hers to choose)
+  fandalf hook             (for the program, not for people) reads the
+                           launch on stdin
+  fandalf \-\-help           the help page (it changes nothing)
 
-The seal carries the part\(aqs own estimate of its time. The clock starts when the part first passes
-the gate (its turn), not when the seal is given. If the time runs over, the main chat may give more
-time ONCE, within reason (at most half as much again, and never more than 30 minutes). After that
+What it does: the program (Claude Code) runs `fandalf hook` before any part
+is started. A part that would run on Fable passes only if it carries the
+Captain\(aqs seal. Without one it is turned back, and You get a notification
+at once (the algedonic). Everything not on Fable passes untouched.
+
+The seal carries the part\(aqs own estimate of its time. The clock starts when
+the part first passes the gate (its turn), not when the seal is given. If
+the time runs over, the main chat may give more time ONCE, within reason
+(at most half as much again, and never more than 30 minutes). After that
 only the Captain can seal again.
 
-  fandalf seal <part> <minutes> [what it is for]
-                              the Captain\(aqs seal for one part, for the time the part has estimated.
-                              Asks the passphrase in a pop\-up. If no minutes are given: 20.
-                              Example:  fandalf seal reference\-checker 25 the Wiener pages, about 300k tokens
-  fandalf seal all <minutes> [what it is for]     a seal for every part
-  fandalf open <minutes> [what it is for]         the same as: fandalf seal all ...
-  fandalf extend <part> [minutes]                 (the main chat, once per seal) a little more time
-  fandalf close               break every seal now
-  fandalf status              which parts carry a seal, how long is left, and for what
-  fandalf log                 the last 20 times Fandalf was asked
-  fandalf set                 choose or change the passphrase (asked in a pop\-up, never in a chat)
-  fandalf emoji <symbol>      choose Fandalf\(aqs emoji (hers to choose)
-  fandalf hook                (for the program, not for people) reads the launch on stdin
+Honest limits: Fandalf stands at the gate. He decides whether a part may
+START on Fable; he cannot stop a part that is already running when its time
+runs out. And this stops slips, such as a part\(aqs file or an old note asking
+for Fable; it is not a vault: it runs as your own user. The passphrase is
+never typed into a chat and never stored; only a salted scrypt hash is kept
+in ~/.claude/fandalf/.
 
-Honest limits: Fandalf stands at the gate. He decides whether a part may START on Fable; he cannot
-stop a part that is already running when its time runs out. And this stops slips, such as a part\(aqs
-file or an old note asking for Fable; it is not a vault: it runs as your own user. The passphrase
-is never typed into a chat and never stored; only a salted scrypt hash is kept in ~/.claude/fandalf/.
+Where it came from, 23 November 2026: "I also want FANDALF who says \(aqYOU
+SHAL NOT PASS!" and is just a little script which blocks use of fable
+without my permission."
+The same night: "i also want fandalf to have an emoji and an algedonic, if
+someone tries to, it is sent to me as a notification. i want to use some
+kind of analogy too, like in systems of passage and access to do something,
+like the part has to come with a seal from the queen which is me."
+And on time: "60 minutes feels long. what about a time predicted by the
+part for the estimated token consumption, which starts once they have their
+turn on the round about and then they can apply for extra time within
+reason if it over runs? they can then ask main chat for approval once, and
+beyond that, they must me again."
+
+Note on layout: only the comments and help text follow the toolbelt style.
+The guard\(aqs own code lines are left exactly as they were, even the long
+ones, so no check can change by accident.
+
+By embedded\-by\-n, 23 November 2026.
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

@@ -1,19 +1,32 @@
 .TH SHOWPIC 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-showpic \- show you a picture in the corner of the screen she is on, with a box to type her answer into.
+showpic \- show you a picture in the corner of the screen she is on, with a
 .SH DESCRIPTION
 .nf
-embedded\-by\-n, 23 November 2026: "please close the pictures you show me after i approve them to avoid a log. can we write
-a script for that?" and then: "i also hate when you pop it up and suddenly my cursor changes. can you please make
-the pic pop up in the corner of the screen i am currently on with a chat i can tyoe intoand then it closes so i
-can go back to what i am doing with disturbed."
+box to type her answer into.
 
-  showpic <picture> "the question"     pop the picture up in the corner of her screen; waits for her answer,
-                                       prints it, and closes. It does not take her keyboard or move her cursor:
-                                       she clicks the box to type. Enter sends, Esc closes, x closes.
-  showpic <picture>                    the same, with "What do you think?"
+Usage:
+  showpic <picture> "the question"
+          pop the picture up in the corner of her screen; waits for her
+          answer, prints it, and closes. It does not take her keyboard or
+          move her cursor: she clicks the box to type. Enter sends, Esc
+          closes, x closes.
+  showpic <picture>
+          the same, with "What do you think?"
+  showpic \-\-help
+          the help page
 
-After it closes, focus goes back to the window she was in. It never opens a browser tab.
+After it closes, focus goes back to the window she was in. It never opens a
+browser tab.
+
+Where it came from, 23 November 2026: "please close the pictures you show
+me after i approve them to avoid a log. can we write a script for that?"
+and then: "i also hate when you pop it up and suddenly my cursor changes.
+can you please make the pic pop up in the corner of the screen i am
+currently on with a chat i can tyoe intoand then it closes so i can go back
+to what i am doing with disturbed."
+
+By embedded\-by\-n, 23 November 2026.
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

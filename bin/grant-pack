@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""grant-pack : builds an application pack for one grant, ready to write into.
+It uses the grant's requirements.md and YOUR library. It refuses unless the
+requirements were double checked: requirements.md must carry a line
+"VERIFIED: <date> <by whom>". No AI writes anything: the pack holds the
+funder's questions, word limits, documents, the AI rule, and your own
+passages (word for word, with sources) under each question.
+
+Usage
+  grant-pack 11                    pack for grant 11
+  grant-pack 11 --project sibil    the same, with that project's words too
+                                   (sibil, abel, soiree, course, audio, lcars)
+  grant-pack status                which grants are verified, which have packs
+  grant-pack verify 11 "by whom"   stamp grant 11 as checked
+                                   (only after the check is really done)
+  grant-pack --help                this help
+
+Packs go to grants/applications/<#>-<name>/pack_<date>.md
+(a new file each time; older ones kept).
+
+By embedded-by-n, 29 November 2026.
+"""
+import datetime
+import glob
+import os
+import re
+import sys
+
+
+# ── Colours: pink for names, white for details ───────────────────────────────
+
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+RED = "\033[38;5;203m"
+DIM = "\033[2m"
+END = "\033[0m"
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}grant-pack ♥{END}")
+    print(f"{WHITE}  Builds an application pack for one checked grant,"
+          f" from your own words.{END}\n")
+    for plain, command in [
+            ("Make the pack for grant 11:", "grant-pack 11"),
+            ("Add a project's words to the pack:",
+             "grant-pack 11 --project sibil"),
+            ("See which grants are checked and packed:", "grant-pack status"),
+            ("Stamp grant 11 as checked (after the real check):",
+             'grant-pack verify 11 "by whom"')]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man grant-pack{END}")
+
+
+ARGS = sys.argv[1:]
+if not ARGS or ARGS[0] in ("-h", "--help", "help"):
+    show_help()
+    sys.exit(0)
+if ARGS[0] not in ("status", "verify") and not ARGS[0].isdigit():
+    print(f"{PINK}grant-pack: I don't know '{ARGS[0]}'.{END}"
+          " Try: grant-pack --help")
+    sys.exit(1)
+
+
+# ── Where things live ────────────────────────────────────────────────────────
+
+GRANTS = os.path.expanduser("~/GitHub/embedded-by-n/research-agents/grants")
+APPLICATIONS = GRANTS + "/applications"
+LIBRARY_FILE = sorted(glob.glob(GRANTS + "/library/library_v*.md"))[-1]
+
+
+# ── Library headings, and the words in a funder question that call for them ──
+
+SLOTS = {
+    "Short bio": r"bio|about (you|yourself)|introduce",
+    "Your practice":
+        r"practice|career|experience|background|track record|achievement",
+    "Why it matters":
+        r"impact|outcome|benefit|significan|why|matter|difference",
+    "Audience": r"communit|audience|benefit|public|engage",
+    "Access": r"disab|access|divers|lived experience|equity|inclusion"
+              r"|underrepresent",
+    "Future goals": r"future|goal|aspiration|career plan|next",
+    "Research interests": r"research|question|method|inquiry",
+    "AI use statement": r"artificial intelligence|\bAI\b|generative",
+    "Timeline": r"timeline|timeframe|milestone|plan|schedule",
+    "Budget": r"budget|cost|expense|financial",
+}
+
+# The --project word, and the library heading it starts.
+PROJECTS = {
+    "sibil": "Project: SIBIL",
+    "abel": "Project: Abel Fish",
+    "soiree": "Project: the jazz",
+    "course": "Project: course",
+    "audio": "Project: readings",
+    "lcars": "Project: LCARS",
+}
+
+
+# ── Small helpers ────────────────────────────────────────────────────────────
+
+def folder(number):
+    """The grant's folder in applications/, or stop if there is none."""
+    found = [d for d in glob.glob(APPLICATIONS + "/*")
+             if os.path.basename(d).split("-")[0] == str(number)]
+    if not found:
+        sys.exit(f"{RED}No folder for grant {number}.{END}")
+    return found[0]
+
+
+def section(text, name):
+    """The body of the first ## heading in text that contains name."""
+    match = re.search(r"^##[^\n]*" + name + r"[^\n]*\n(.*?)(?=^## |\Z)",
+                      text, re.S | re.M)
+    return match.group(1).strip() if match else ""
+
+
+LIBRARY = open(LIBRARY_FILE).read()
+
+
+def library_section(start):
+    """The body of the library heading that starts with these words."""
+    match = re.search(r"^## " + re.escape(start) + r"[^\n]*\n(.*?)(?=^## |\Z)",
+                      LIBRARY, re.S | re.M)
+    return match.group(1).strip() if match else ""
+
+
+def grant_number(path):
+    """The number at the front of a grant's folder name, for sorting."""
+    name = os.path.basename(os.path.dirname(path))
+    return int(re.match(r"\d+", name).group())
+
+
+# ── status: which grants are verified, which have packs ──────────────────────
+
+if ARGS[0] == "status":
+    for req in sorted(glob.glob(APPLICATIONS + "/*/requirements.md"),
+                      key=grant_number):
+        stamp = re.search(r"^VERIFIED: (.*)$", open(req).read(), re.M)
+        packs = glob.glob(os.path.dirname(req) + "/pack_*.md")
+        if stamp or packs:
+            name = os.path.basename(os.path.dirname(req))
+            print(f"{PINK}{name:45}{END}"
+                  f" verified: {stamp.group(1) if stamp else 'no'}"
+                  f"   packs: {len(packs)}")
+    print(f"{DIM}(only verified or packed grants are listed){END}")
+    sys.exit(0)
+
+
+# ── verify: stamp a grant as checked ─────────────────────────────────────────
+
+if ARGS[0] == "verify":
+    req = folder(ARGS[1]) + "/requirements.md"
+    who = ARGS[2] if len(ARGS) > 2 else "not said"
+    with open(req, "a") as fh:
+        fh.write(f"\nVERIFIED: {datetime.date.today()} by {who}\n")
+    print(f"{PINK}Grant {ARGS[1]} stamped as checked ({who}).{END}")
+    sys.exit(0)
+
+
+# ── Read the grant's requirements, and refuse if not verified ────────────────
+
+number = ARGS[0]
+grant_folder = folder(number)
+req_text = open(grant_folder + "/requirements.md").read()
+stamp = re.search(r"^VERIFIED: (.*)$", req_text, re.M)
+if not stamp:
+    sys.exit(f"{RED}Grant {number} is not verified yet, so no pack was made."
+             f"{END}\n{DIM}Check the requirements against the funder's own"
+             f" page first, then: grant-pack verify {number} \"by whom\"{END}")
+
+project = (PROJECTS.get(ARGS[ARGS.index("--project") + 1])
+           if "--project" in ARGS else None)
+title = req_text.splitlines()[0].lstrip("# ").strip()
+submit = section(req_text, "What to submit")
+today = datetime.date.today()
+
+
+# ── Build the pack: the rules first, then the documents to gather ────────────
+
+# The heading is "Can <name> apply?"; any name matches.
+can_apply = (section(req_text, r"Can \w+ apply")
+             or section(req_text, "Can"))
+out = [
+    f"# Application pack: {title}",
+    f"Made {today} by grant-pack from requirements.md"
+    f" (verified {stamp.group(1)}) and {os.path.basename(LIBRARY_FILE)}.",
+    "Every passage below is your own, word for word, with its source."
+    " Nothing here was written by AI. You choose, cut and write.",
+    "",
+    "## Before you start",
+    f"- **Can you apply?** {can_apply}",
+    f"- **Key dates:** {section(req_text, 'Key dates')}",
+    f"- **AI rule:** {section(req_text, 'Rules about AI')}",
+    f"- **How to submit:** {section(req_text, 'Format and how to submit')}",
+    "",
+    "## Documents to gather (tick when you have each)",
+]
+# One tick box per document: split on new lines, "; " and between sentences.
+documents = re.split(r"\n|; |(?<=\.) (?=[A-Z])",
+                     section(req_text, "Documents needed"))
+out += [f"- [ ] {line.lstrip('- ').strip()}"
+        for line in documents if line.strip()]
+
+
+# ── Then the funder's questions, and your own words that may fit them ────────
+
+criteria = section(req_text, "Selection criteria")
+out += ["", "## The questions, as the funder asks them", "", submit, "",
+        "## Selection criteria", "", criteria, ""]
+used = [slot for slot, pattern in SLOTS.items()
+        if re.search(pattern, submit + " " + criteria, re.I)]
+if project:
+    out += [f"## Your words: {project}", "", library_section(project), ""]
+for slot in used:
+    body = library_section(slot)
+    if body:
+        out += [f"## Your words that may fit: {slot}", "", body, ""]
+out += ["## Notes for the draft (from the requirements)", "",
+        section(req_text, "Notes for the draft"), "",
+        "## Your draft", "", "(write here)"]
+
+
+# ── Save as a new file; never write over an older pack ───────────────────────
+
+name = f"{grant_folder}/pack_{today}.md"
+i = 1
+while os.path.exists(name):
+    name = f"{grant_folder}/pack_{today}_{i}.md"
+    i += 1
+open(name, "w").write("\n".join(out) + "\n")
+print(f"{PINK}Pack made: {name}{END}\n"
+      f"{DIM}slots matched: {', '.join(used) or 'none'}{END}")

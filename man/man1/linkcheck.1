@@ -1,12 +1,20 @@
 .TH LINKCHECK 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-linkcheck \- does every link in a document go somewhere? No part needed.
+linkcheck \- does every link in a document go somewhere?
 .SH DESCRIPTION
 .nf
+Tries every web address in a .md, .txt or .pdf once, and says for each:
+fine, moved, private or needs signing in, or broken. In a .md it also
+checks links to files beside it. No part needed. Changes nothing.
+It cannot judge whether the page says what the words promise: that
+reading is the link monkey\(aqs.
 
-  linkcheck <file>          a .md, .txt or .pdf: every web address in it is tried once
-Says for each link: fine, moved, private or needs signing in, or broken. Changes nothing.
-It cannot judge whether the page says what the words promise: that reading is the link monkey\(aqs.
+Usage
+  linkcheck <file>       try every link in the file
+  linkcheck \-\-help       this help
+
+By embedded\-by\-n, 29 November 2026.
+
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

@@ -1,9 +1,19 @@
 .TH LIBRARY-CHECK 1 "29 November 2026" "embedded-by-n" "The pink toolbelt"
 .SH NAME
-library\-check \- for every quoted passage in the grant library, counts its words and checks
+library\-check \- checks each grant library quote is still word for word.
 .SH DESCRIPTION
 .nf
-it still appears WORD FOR WORD in the file its source line names (.md .txt .pdf .docx .odt). Reads only.
+For every quoted passage it counts the words and checks the passage still
+appears WORD FOR WORD in the file its source line names
+(.md .txt .pdf .docx .odt). Reads only.
+
+Usage
+  library\-check                 check the newest library
+  library\-check <library.md>    check this library file
+  library\-check \-\-help          this help
+
+By embedded\-by\-n, 29 November 2026.
+
 .fi
 .SH SEE ALSO
 .BR toolbelt (1)

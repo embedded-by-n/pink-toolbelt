@@ -1,37 +1,76 @@
 #!/usr/bin/env python3
-# LINKCHECK : does every link in a document go somewhere? No part needed.
-#
-#   linkcheck <file>          a .md, .txt or .pdf: every web address in it is tried once
-# Says for each link: fine, moved, private or needs signing in, or broken. Changes nothing.
-# It cannot judge whether the page says what the words promise: that reading is the link monkey's.
-import sys, os, re, subprocess, concurrent.futures
+"""linkcheck : does every link in a document go somewhere?
+Tries every web address in a .md, .txt or .pdf once, and says for each:
+fine, moved, private or needs signing in, or broken. In a .md it also
+checks links to files beside it. No part needed. Changes nothing.
+It cannot judge whether the page says what the words promise: that
+reading is the link monkey's.
 
-PINK, OFF = "\033[38;5;213m", "\033[0m"
+Usage
+  linkcheck <file>       try every link in the file
+  linkcheck --help       this help
+
+By embedded-by-n, 29 November 2026.
+"""
+import concurrent.futures
+import os
+import re
+import subprocess
+import sys
 
 
-def say(t):
-    print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
+# ── Colours: pink for names, white for details ───────────────────────────────
 
+PINK = "\033[38;5;213m"
+WHITE = "\033[97m"
+END = "\033[0m"
+
+
+def say(text):
+    """Print in pink, but plain when the output goes to a file or pipe."""
+    print(f"{PINK}{text}{END}" if sys.stdout.isatty() else text)
+
+
+# ── Help ─────────────────────────────────────────────────────────────────────
+
+def show_help():
+    print(f"{PINK}linkcheck ♥{END}")
+    print(f"{WHITE}  Does every link in a document go somewhere?{END}\n")
+    for plain, command in [
+            ("Check the links in a page of notes:", "linkcheck notes.md"),
+            ("Check the links in a PDF:", "linkcheck essay.pdf")]:
+        print(f"{PINK}  {plain}{END}\n{WHITE}    {command}{END}")
+    print(f"\n{PINK}  More:{END} {WHITE}man linkcheck{END}")
+
+
+# ── Read the text, and for a PDF the link targets stored inside it ───────────
 
 def text_of(path):
     if path.lower().endswith(".pdf"):
-        raw = open(path, "rb").read().decode("latin-1")                      # link targets stored in the PDF itself
+        raw = open(path, "rb").read().decode("latin-1")
         found = re.findall(r"/URI\s*\((.*?)\)", raw)
-        return "\n".join(found) + "\n" + subprocess.run(["pdftotext", path, "-"], capture_output=True, text=True).stdout
+        shown = subprocess.run(["pdftotext", path, "-"],
+                               capture_output=True, text=True).stdout
+        return "\n".join(found) + "\n" + shown
     return open(path, encoding="utf-8", errors="replace").read()
 
 
+# ── Try one link, and say what came back in plain words ──────────────────────
+
 def try_link(url):
     try:
-        r = subprocess.run(["curl", "-s", "-o", "/dev/null", "-L", "--max-time", "15", "-A", "linkcheck", "-w", "%{http_code} %{num_redirects}", url],
-                           capture_output=True, text=True, timeout=25)
-        code, hops = (r.stdout.split() + ["000", "0"])[:2]
+        result = subprocess.run(
+            ["curl", "-s", "-o", "/dev/null", "-L", "--max-time", "15",
+             "-A", "linkcheck", "-w", "%{http_code} %{num_redirects}", url],
+            capture_output=True, text=True, timeout=25)
+        code, hops = (result.stdout.split() + ["000", "0"])[:2]
     except (OSError, subprocess.TimeoutExpired):
         code, hops = "000", "0"
     if code.startswith("2"):
         return ("fine" if hops == "0" else "fine (moved, follows on)"), code
     if code in ("401", "403", "404") and "github.com" in url:
-        return "private, or not there (GitHub hides private pages as missing)", code
+        return ("private, or not there"
+                " (GitHub hides private pages as missing)"), code
     if code in ("401", "403", "429", "999"):
         return "needs signing in, or turns programs away", code
     if code == "000":
@@ -39,20 +78,39 @@ def try_link(url):
     return "BROKEN", code
 
 
+# ── Main ─────────────────────────────────────────────────────────────────────
+
 def main():
-    if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        show_help()
+        return 0
+    if len(args) == 1 and args[0].startswith("-") \
+            and not os.path.isfile(args[0]):
+        print(f"{PINK}linkcheck: I don't know '{args[0]}'.{END}"
+              " Try: linkcheck --help")
+        return 1
+    if len(args) != 1 or not os.path.isfile(args[0]):
         say("use: linkcheck <file>")
         return 1
-    path = sys.argv[1]
+    path = args[0]
     text = text_of(path)
-    urls = sorted(set(u.rstrip(".,;:)]>'\"") for u in re.findall(r"https?://[^\s<>\"'\\)\]]+", text)))
+
+    # Every web address, without the punctuation that follows it in a sentence.
+    urls = sorted(set(u.rstrip(".,;:)]>'\"") for u in
+                      re.findall(r"https?://[^\s<>\"'\\)\]]+", text)))
+
+    # In a .md file, also links to files beside it: ](file.md)
     locals_ = []
     if path.lower().endswith(".md"):
         for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text):
             if not re.match(r"[a-z]+:", target):
                 locals_.append(target)
-    say(f"{os.path.basename(path)}: {len(urls)} web links, {len(set(locals_))} links to files beside it")
+    say(f"{os.path.basename(path)}: {len(urls)} web links,"
+        f" {len(set(locals_))} links to files beside it")
     plain = [u for u in urls if u.startswith("http://")]
+
+    # Try eight links at a time; show only the ones that are not fine.
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
         results = list(zip(urls, ex.map(try_link, urls)))
     tally = {}
@@ -60,13 +118,24 @@ def main():
         tally[what] = tally.get(what, 0) + 1
         if not what.startswith("fine"):
             say(f"  {what} [{code}]  {url}")
-    for t in sorted(set(locals_)):
-        if not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(path)), t)):
+
+    # Files the .md points to that are not there.
+    folder = os.path.dirname(os.path.abspath(path))
+    for target in sorted(set(locals_)):
+        if not os.path.exists(os.path.join(folder, target)):
             tally["file not found"] = tally.get("file not found", 0) + 1
-            say(f"  file not found  {t}")
-    for u in plain:
-        say(f"  not https  {u}")
-    say("  Totals: " + ", ".join(f"{v} {k}" for k, v in sorted(tally.items())) if tally else "  No links found.")
+            say(f"  file not found  {target}")
+
+    # Plain http links still work, but are worth changing to https.
+    for url in plain:
+        say(f"  not https  {url}")
+
+    # Totals.
+    if tally:
+        say("  Totals: " + ", ".join(f"{v} {k}"
+                                     for k, v in sorted(tally.items())))
+    else:
+        say("  No links found.")
     return 0
 
 

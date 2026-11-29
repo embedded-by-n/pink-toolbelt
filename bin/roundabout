@@ -1,41 +1,90 @@
 #!/usr/bin/env python3
-# ROUNDABOUT : steady turns in the browser, so chats and parts do not collide in it.
-# embedded-by-n, 22 November 2026: "i want a round about system then! that means we can have a consistent flow,
-# between the parts using the browser."
+# ROUNDABOUT : steady turns in the browser, so chats and parts do not collide
+# in it.
 #
-#   roundabout status      who is in the browser now, since when, and who is waiting
-#   roundabout leave       the one who is in comes out now (anyone may run it for a chat that has finished)
-#   roundabout turns       the line of cars: every part's planned browser turn, in order (status/roundabout-turns.md)
-#   roundabout log         who went in and came out, with times (status/roundabout-log.md)
-#   roundabout hook        (for the program, not for people) runs before every browser tool
+# Usage:
+#   roundabout status   who is in the browser now, since when, and who is
+#                       waiting
+#   roundabout leave    the one who is in comes out now (anyone may run it for
+#                       a chat that has finished)
+#   roundabout turns    the line of cars: every part's planned browser turn,
+#                       in order (status/roundabout-turns.md)
+#   roundabout log      who went in and came out, with times
+#                       (status/roundabout-log.md)
+#   roundabout hook     (for the program, not for people) runs before every
+#                       browser tool
+#   roundabout --help   the help page
 #
-# How it works: the program runs `roundabout hook` before each browser tool. Whoever uses the browser is
-# "in". If another chat tries while the first is still active, it is told to give way and is put in the
-# line. When the one who is in has been quiet for 3 minutes, or leaves, the next may enter.
-# Second version (23 November 2026): the program also knows WHICH PART is in (Claude Code names the part
-# to the check). One part at a time, across all chats: a second part is told to give way until the first
-# part's run has finished, or it has been quiet for 3 minutes. A chat's own main session is never stopped
-# by its own part. Entries and exits are written to the log, so a part's turn has a start time.
+# How it works: the program runs `roundabout hook` before each browser tool.
+# Whoever uses the browser is "in". If another chat tries while the first is
+# still active, it is told to give way and is put in the line. When the one
+# who is in has been quiet for 3 minutes, or leaves, the next may enter.
+# Second version (23 November 2026): the program also knows WHICH PART is in
+# (Claude Code names the part to the check). One part at a time, across all
+# chats: a second part is told to give way until the first part's run has
+# finished, or it has been quiet for 3 minutes. A chat's own main session is
+# never stopped by its own part. Entries and exits are written to the log, so
+# a part's turn has a start time.
+#
+# Where it came from, 22 November 2026: "i want a round about system then!
+# that means we can have a consistent flow, between the parts using the
+# browser."
+#
+# By embedded-by-n, 22 November 2026.
 import sys, os, json, time, re
 
 HOME = os.path.expanduser("~")
 DIR = os.path.join(HOME, ".claude", "roundabout")
 STATE = os.path.join(DIR, "state.json")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
-QUIET = 180            # seconds of no browser use before the one who is in is taken to have come out
+# Seconds of no browser use before the one who is in is taken to have come
+# out.
+QUIET = 180
 REPO = os.path.join(HOME, "GitHub", "embedded-by-n", "research-agents")
 TURNS = os.path.join(REPO, "status", "roundabout-turns.md")
 LOG = os.path.join(REPO, "status", "roundabout-log.md")
-PARTS = {"course-reader": "🍎 Course Reader", "reference-checker": "🧐 Reference Checker", "librarian": "🦉 Librarian",
-         "bookshelf-scout": "🐿️ Squirrel", "email-elf": "🧝 Email Elf", "accountant": "🧮 the accountant",
-         "tab-fairy": "the tab fairy", "autoethnographer": "🎬 Alex", "download-part": "the download part", "general-purpose": "a helper"}
+# The parts' names as she knows them, with their symbols.
+PARTS = {"course-reader": "🍎 Course Reader",
+         "reference-checker": "🧐 Reference Checker",
+         "librarian": "🦉 Librarian",
+         "bookshelf-scout": "🐿️ Squirrel", "email-elf": "🧝 Email Elf",
+         "accountant": "🧮 the accountant",
+         "tab-fairy": "the tab fairy", "autoethnographer": "🎬 Alex",
+         "download-part": "the download part",
+         "general-purpose": "a helper"}
 
 
-# Only these parts may use the browser (your tick, 23 November 2026, open item 274: "Browser reading to the parts":
-# browser reading goes to the parts made for it, never a general-purpose helper). A chat's main session is not stopped.
-BROWSER_PARTS = {"course-reader", "reference-checker", "librarian", "bookshelf-scout", "email-elf", "accountant",
+# Only these parts may use the browser (your tick, 23 November 2026, open
+# item 274: "Browser reading to the parts": browser reading goes to the parts
+# made for it, never a general-purpose helper). A chat's main session is not
+# stopped.
+BROWSER_PARTS = {"course-reader", "reference-checker", "librarian",
+                 "bookshelf-scout", "email-elf", "accountant",
                  "tab-fairy", "autoethnographer", "download-part"}
 
+
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}roundabout ♥{end}")
+    print(f"{white}  Steady turns in the browser, so chats and parts do not "
+          f"collide in it.{end}\n")
+    examples = [
+        ("See who is in the browser and who is waiting:",
+         "roundabout status"),
+        ("Free the browser (the one who is in comes out):",
+         "roundabout leave"),
+        ("See every part's planned browser turn, in order:",
+         "roundabout turns"),
+        ("See who went in and came out, with times:", "roundabout log"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man roundabout{end}")
+
+
+# ── Small helpers ──────────────────────────────────────────────────────────
 
 def part_name(t):
     return PARTS.get(t, t or "")
@@ -47,7 +96,8 @@ def finished(transcript, agent_id):
         return False
     base = os.path.splitext(transcript)[0]
     for m in (os.path.join(base, "subagents", f"agent-{agent_id}.meta.json"),
-              os.path.join(os.path.dirname(transcript), f"agent-{agent_id}.meta.json")):
+              os.path.join(os.path.dirname(transcript),
+                           f"agent-{agent_id}.meta.json")):
         try:
             with open(m, encoding="utf-8") as f:
                 return bool(json.load(f).get("finished"))
@@ -61,20 +111,24 @@ def log(line):
         new = not os.path.exists(LOG)
         with open(LOG, "a", encoding="utf-8") as f:
             if new:
-                f.write("# The roundabout's log\n\nWritten by the `roundabout` program: who went into the browser and when. Nothing here is deleted.\n\n")
+                f.write("# The roundabout's log\n\nWritten by the `roundabout` "
+                        "program: who went into the browser and when. "
+                        "Nothing here is deleted.\n\n")
             f.write(f"- {time.strftime('%a %d %b %Y, %H:%M')}: {line}\n")
     except OSError:
         pass
 
 
 def who(c):
-    return (c.get("part") + " (" + c["name"] + ")") if c.get("part") else c["name"]
+    return ((c.get("part") + " (" + c["name"] + ")") if c.get("part")
+            else c["name"])
 
 
 def say(t):
     print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
 
 
+# ── The state file: who is in, who is waiting ──────────────────────────────
 def load():
     try:
         with open(STATE, encoding="utf-8") as f:
@@ -106,6 +160,7 @@ def name_of(transcript, sid):
     return "chat " + (sid or "unknown")[:8]
 
 
+# ── The hook: runs before every browser tool ───────────────────────────────
 def hook():
     try:
         d = json.load(sys.stdin)
@@ -116,58 +171,89 @@ def hook():
     sid, now = d.get("session_id") or "unknown", time.time()
     aid, part = d.get("agent_id"), part_name(d.get("agent_type"))
     tp = d.get("transcript_path")
+    # A part that is not made for the browser is turned away.
     if aid and d.get("agent_type") not in BROWSER_PARTS:
-        reason = (f"THE ROUNDABOUT: no entry. {part or 'This helper'} is not one of the browser parts. Browser reading goes to "
-                  "🍎 Course Reader or 🦉 Librarian (or the other parts made for it), never a general-purpose helper "
-                  "(embedded-by-n, 23 November 2026). Hand the reading back to the main session to give to the right part.")
+        reason = (f"THE ROUNDABOUT: no entry. {part or 'This helper'} is not "
+                  "one of the browser parts. Browser reading goes to "
+                  "🍎 Course Reader or 🦉 Librarian (or the other parts made "
+                  "for it), never a general-purpose helper "
+                  "(embedded-by-n, 23 November 2026). Hand the reading back "
+                  "to the main session to give to the right part.")
         log(f"turned away: {part or 'a helper'} (not a browser part)")
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": reason}}))
         return 0
     s = load()
     cur = s.get("in")
-    # the one who is in has come out: quiet too long, or its part's run has finished
-    if cur and (now - cur["last"] > QUIET or (cur.get("aid") and finished(cur.get("tp"), cur["aid"]))):
+    # The one who is in has come out: quiet too long, or its part's run has
+    # finished.
+    if cur and (now - cur["last"] > QUIET
+                or (cur.get("aid") and finished(cur.get("tp"), cur["aid"]))):
         log(f"out: {who(cur)}")
         s["in"] = cur = None
     other_chat = cur and cur["sid"] != sid
-    other_part = cur and not other_chat and aid and cur.get("aid") and cur["aid"] != aid
+    other_part = (cur and not other_chat and aid and cur.get("aid")
+                  and cur["aid"] != aid)
+    # Someone else is in: give way, and join the line.
     if other_chat or other_part:
-        me = {"sid": sid, "aid": aid, "name": name_of(tp, sid), "part": part, "since": now}
+        me = {"sid": sid, "aid": aid, "name": name_of(tp, sid), "part": part,
+              "since": now}
         if (sid, aid) not in [(w["sid"], w.get("aid")) for w in s["line"]]:
             s["line"].append(me)
             save(s)
-        place = [(w["sid"], w.get("aid")) for w in s["line"]].index((sid, aid)) + 1
-        reason = (f"THE ROUNDABOUT: give way. {who(cur)} is in the browser (last used {int(now - cur['last'])} seconds ago). "
-                  f"You are number {place} in the line. Do not wait idle and do not open another window: work from your own lists, "
-                  "and try the browser again in a few minutes. If that chat has finished, you or it can free the browser with: roundabout leave")
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+        place = [(w["sid"], w.get("aid"))
+                 for w in s["line"]].index((sid, aid)) + 1
+        reason = (f"THE ROUNDABOUT: give way. {who(cur)} is in the browser "
+                  f"(last used {int(now - cur['last'])} seconds ago). "
+                  f"You are number {place} in the line. Do not wait idle and "
+                  "do not open another window: work from your own lists, "
+                  "and try the browser again in a few minutes. If that chat "
+                  "has finished, you or it can free the browser with: "
+                  "roundabout leave")
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": reason}}))
         return 0
+    # The browser is free: come in. Or, already in: note the time.
     if not cur:
-        s["in"] = {"sid": sid, "aid": aid, "tp": tp, "name": name_of(tp, sid), "part": part, "since": now, "last": now}
+        s["in"] = {"sid": sid, "aid": aid, "tp": tp, "name": name_of(tp, sid),
+                   "part": part, "since": now, "last": now}
         log(f"in: {who(s['in'])}")
     else:
         cur["last"] = now
-        if aid and not cur.get("aid"):          # the chat's main session was in; now its part takes the wheel
+        # The chat's main session was in; now its part takes the wheel.
+        if aid and not cur.get("aid"):
             cur.update({"aid": aid, "tp": tp, "part": part, "since": now})
             log(f"in: {who(cur)}")
-    s["line"] = [w for w in s["line"] if (w["sid"], w.get("aid")) != (sid, aid) and now - w["since"] < 3600]
+    # Out of the line: this one, and anyone waiting over an hour.
+    s["line"] = [w for w in s["line"]
+                 if (w["sid"], w.get("aid")) != (sid, aid)
+                 and now - w["since"] < 3600]
     save(s)
     return 0
 
 
+# ── What people read: status and turns ─────────────────────────────────────
 def status():
     s, now = load(), time.time()
     cur = s.get("in")
     if not cur or now - cur["last"] > QUIET:
         say("The roundabout: the browser is free.")
     else:
-        say(f"The roundabout: {who(cur)} is in the browser, since {time.strftime('%H:%M', time.localtime(cur['since']))} (last used {int(now - cur['last'])} seconds ago).")
+        since = time.strftime('%H:%M', time.localtime(cur['since']))
+        say(f"The roundabout: {who(cur)} is in the browser, since {since} "
+            f"(last used {int(now - cur['last'])} seconds ago).")
     line = [w for w in s.get("line", []) if now - w["since"] < 3600]
     for i, w in enumerate(line, 1):
-        say(f"  waiting, number {i}: {who(w)} (since {time.strftime('%H:%M', time.localtime(w['since']))})")
-    nxt = [r for r in turn_rows() if r[-1].lower().startswith(("next", "waiting"))][:3]
+        waiting_since = time.strftime('%H:%M', time.localtime(w['since']))
+        say(f"  waiting, number {i}: {who(w)} (since {waiting_since})")
+    nxt = [r for r in turn_rows()
+           if r[-1].lower().startswith(("next", "waiting"))][:3]
     if nxt:
-        say("  next turns planned: " + "; ".join(f"{r[0]}. {r[1]}" for r in nxt) + "   (all: roundabout turns)")
+        say("  next turns planned: "
+            + "; ".join(f"{r[0]}. {r[1]}" for r in nxt)
+            + "   (all: roundabout turns)")
     return 0
 
 
@@ -187,21 +273,32 @@ def turn_rows():
 def turns():
     rows = turn_rows()
     if not rows:
-        say("The roundabout: no line of turns yet (status/roundabout-turns.md).")
+        say("The roundabout: no line of turns yet "
+            "(status/roundabout-turns.md).")
         return 0
-    say("The roundabout's line of turns (kept in status/roundabout-turns.md):")
+    say("The roundabout's line of turns "
+        "(kept in status/roundabout-turns.md):")
     for r in rows:
         say(f"  {r[0]:>2}. {r[1]:<22} {r[-1]:<10} {r[2][:90]}")
     return 0
 
 
+# ── The commands ───────────────────────────────────────────────────────────
 def main():
     c = (sys.argv[1:] or ["status"])[0]
+    # The help page comes first, before anything is read or written.
+    if c in ("-h", "--help", "help"):
+        show_help()
+        return 0
+    if c not in ("status", "hook", "turns", "log", "leave"):
+        say(f"roundabout: I don't know '{c}'. Try: roundabout --help")
+        return 1
     if c == "hook":
         try:
             return hook()
         except Exception:
-            return 0                       # a roundabout that breaks must not close the road
+            # A roundabout that breaks must not close the road.
+            return 0
     if c == "turns":
         return turns()
     if c == "log":

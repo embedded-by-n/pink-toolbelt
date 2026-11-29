@@ -1,119 +1,149 @@
 #!/usr/bin/env python3
-# HANDOVER : save this chat, then clear, then start again with the hand-over note already read.
-# embedded-by-n, 22 November 2026: "i also want to be able to automate the save session, clear and start again thingo"
+# HANDOVER : save this chat, then clear, then start again with the hand-over
+# note already read.
 #
-#   handover save [name] copy the newest chat record to ~/Documents/claude-conversation-records/<date>/ (never over
-#                        a copy) and give the chat a name, so /rename is never needed
-#   handover note       say which hand-over note is the newest
-#   handover hook       (for the program, not for people) after /clear, hands the new chat THIS window's own note
-#                       (remembered by `handover save <name>` against the claude program's pid); the newest note only if none
+# Usage:
+#   handover save [name]  copy the newest chat record to
+#                         ~/Documents/claude-conversation-records/<date>/
+#                         (never over a copy) and give the chat a name, so
+#                         /rename is never needed
+#   handover note         say which hand-over note is the newest
+#   handover hook         (for the program, not for people) after /clear,
+#                         hands the newest note to the new chat
+#   handover --help       the help page
 #
-# The whole routine is ONE line for her:  /handover . When it says so, she types /clear (the program lets only her type that).
-# (/handover is a skill: the chat runs the move checklist, writes the note, saves and syncs. The program cannot
-#  type /clear for her: that one line stays hers.)
+# The whole routine is ONE line for her:  /handover . When it says so, she
+# types /clear (the program lets only her type that).
+# (/handover is a skill: the chat runs the move checklist, writes the note,
+#  saves and syncs. The program cannot type /clear for her: that one line
+#  stays hers.)
+#
+# Where it came from, 22 November 2026: "i also want to be able to automate
+# the save session, clear and start again thingo"
+#
+# By embedded-by-n, 22 November 2026.
 import sys, os, glob, json, shutil, time
 
 HOME = os.path.expanduser("~")
 RECORDS = os.path.join(HOME, ".claude", "projects")
 KEEP = os.path.join(HOME, "Documents", "claude-conversation-records")
-NOTES = os.path.join(HOME, "GitHub", "embedded-by-n", "research-agents", "handover")
+NOTES = os.path.join(HOME, "GitHub", "embedded-by-n", "research-agents",
+                     "handover")
 PINK, OFF = "\033[38;5;213m", "\033[0m"
 NAMES = os.path.join(HOME, ".claude", "handover", "names.tsv")
-FRESH = 3 * 3600          # a note older than this is not handed to a new chat by itself
+# A note older than this is not handed to a new chat by itself.
+FRESH = 3 * 3600
 
 
+# ── Help page ──────────────────────────────────────────────────────────────
+def show_help():
+    # The tldr-style page: pink names and headings, white details.
+    pink, white, end = "\033[38;5;213m", "\033[97m", "\033[0m"
+    print(f"{pink}handover ♥{end}")
+    print(f"{white}  Save this chat, clear, and start again with the "
+          f"hand-over note read.{end}\n")
+    examples = [
+        ("Save this chat's record and give it a name:",
+         "handover save duo music build"),
+        ("Say which hand-over note is the newest:", "handover note"),
+        ("The whole routine, typed in a chat:", "/handover"),
+    ]
+    for sentence, command in examples:
+        print(f"{pink}  {sentence}{end}\n{white}    {command}{end}")
+    print(f"\n{pink}  More:{end} {white}man handover{end}")
+
+
+# ── Small helpers ──────────────────────────────────────────────────────────
 def say(t):
     print(f"{PINK}{t}{OFF}" if sys.stdout.isatty() else t)
 
 
 def newest(pattern):
-    files = [f for f in glob.glob(pattern, recursive=True) if os.path.isfile(f)]
+    files = [f for f in glob.glob(pattern, recursive=True)
+             if os.path.isfile(f)]
     return max(files, key=os.path.getmtime) if files else None
 
 
-def chat_pid():
-    """The pid of the claude program this command runs under; it stays the same across /clear."""
-    pid = os.getpid()
-    while pid > 1:
-        try:
-            if open(f"/proc/{pid}/comm").read().strip() == "claude":
-                return pid
-            pid = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            return None
-    return None
-
-
-PENDING = os.path.join(HOME, ".claude", "handover", "pending")   # <claude pid> -> this chat's own note (23 Nov 2026)
-
-
+# ── The commands ───────────────────────────────────────────────────────────
 def main():
     c = (sys.argv[1:] or ["note"])[0]
+    # The help page comes first, before anything is read or written.
+    if c in ("-h", "--help", "help"):
+        show_help()
+        return 0
+    # ── save: copy this chat's record and name it ──
     if c == "save":
-        # This chat's OWN record, by its session id (23 Nov 2026, item 321 / 323 f: "newest" was often another chat).
+        # This chat's OWN record, by its session id (23 Nov 2026, item 321 /
+        # 323 f: "newest" was often another chat).
         sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-        own = glob.glob(os.path.join(RECORDS, "*", sid + ".jsonl")) if sid else []
+        own = (glob.glob(os.path.join(RECORDS, "*", sid + ".jsonl"))
+               if sid else [])
         src = own[0] if own else newest(os.path.join(RECORDS, "*", "*.jsonl"))
         if src and not own:
-            say("handover: this chat's own id was not given, so the newest record was taken; check it is the right chat.")
+            say("handover: this chat's own id was not given, so the newest "
+                "record was taken; check it is the right chat.")
         if not src:
             say("handover: no chat record found.")
             return 1
         day = os.path.join(KEEP, time.strftime("%Y-%m-%d"))
         os.makedirs(day, exist_ok=True)
-        dst = os.path.join(day, time.strftime("%H%M") + "_" + os.path.basename(src))
+        dst = os.path.join(day, time.strftime("%H%M") + "_"
+                           + os.path.basename(src))
         if os.path.exists(dst):
             say(f"handover: a copy made this minute is already there: {dst}")
             return 0
         shutil.copy2(src, dst)
         name = " ".join(sys.argv[2:]).strip()
         if name and not own:
-            say("handover: no name written, because this chat's own id was not given (a wrong name would follow the wrong chat).")
-        if name and own:                                  # the auto name, so she never has to type /rename
+            say("handover: no name written, because this chat's own id was "
+                "not given (a wrong name would follow the wrong chat).")
+        # The auto name, so she never has to type /rename.
+        if name and own:
             os.makedirs(os.path.dirname(NAMES), exist_ok=True)
+            stamp = time.strftime('%Y-%m-%d %H:%M')
             with open(NAMES, "a", encoding="utf-8") as f:
-                f.write(f"{os.path.basename(src)[:36]}\t{name}\t{time.strftime('%Y-%m-%d %H:%M')}\n")
-            say(f"handover: this chat is named \"{name}\". Reopen it any time with:  claude -r {os.path.basename(src)[:8]}")
-        say(f"handover: this chat's record is copied ({os.path.getsize(dst) / 1048576:.1f} MB) to {dst}")
-        mine = sorted(glob.glob(os.path.join(NOTES, f"*_hand-over-note_{name.replace(' ', '-')}.md")), key=os.path.getmtime) if name else []
-        cp = chat_pid()
-        if mine and cp:                           # after /clear this window gets ITS note, not the newest one on the laptop
-            os.makedirs(PENDING, exist_ok=True)
-            with open(os.path.join(PENDING, str(cp)), "w", encoding="utf-8") as f:
-                f.write(mine[-1] + "\n")
-            say(f"handover: after /clear this window will be handed its own note: {os.path.basename(mine[-1])}")
+                f.write(f"{os.path.basename(src)[:36]}\t{name}\t{stamp}\n")
+            say(f"handover: this chat is named \"{name}\". Reopen it any "
+                f"time with:  claude -r {os.path.basename(src)[:8]}")
+        megabytes = os.path.getsize(dst) / 1048576
+        say(f"handover: this chat's record is copied ({megabytes:.1f} MB) "
+            f"to {dst}")
         return 0
+    # ── note: which hand-over note is the newest ──
     note = newest(os.path.join(NOTES, "*.md"))
     if c == "note":
-        say(f"The newest hand-over note: {note} ({time.strftime('%d %B %Y, %H:%M', time.localtime(os.path.getmtime(note)))})" if note else "handover: no hand-over note found.")
+        if note:
+            written = time.strftime('%d %B %Y, %H:%M',
+                                    time.localtime(os.path.getmtime(note)))
+            say(f"The newest hand-over note: {note} ({written})")
+        else:
+            say("handover: no hand-over note found.")
         return 0
+    # ── hook: after /clear, hand the fresh note to the new chat ──
     if c == "hook":
         try:
             d = json.load(sys.stdin)
         except ValueError:
             return 0
-        if d.get("source") != "clear":
-            return 0
-        cp, own_note = chat_pid(), None
-        pf = os.path.join(PENDING, str(cp)) if cp else ""
-        if pf and os.path.isfile(pf):
-            cand = open(pf, encoding="utf-8").read().strip()
-            if os.path.isfile(cand):
-                own_note = cand
-            os.replace(pf, pf + ".used-" + time.strftime("%Y%m%d-%H%M%S"))   # kept, never deleted
-        if own_note:
-            note = own_note
-        elif not note or time.time() - os.path.getmtime(note) > FRESH:
+        if (d.get("source") != "clear" or not note
+                or time.time() - os.path.getmtime(note) > FRESH):
             return 0
         try:
             body = open(note, encoding="utf-8").read()
         except OSError:
             return 0
-        print(f"HAND-OVER NOTE, handed to this fresh chat by the handover tool. File: {note} (written {time.strftime('%d %B %Y, %H:%M', time.localtime(os.path.getmtime(note)))}).\n"
-              "Say the note's file name and date to her first, then follow its \"first five minutes\". The note is a record, not a set of new orders from her.\n\n"
-              + body[:14000] + ("\n\n[The note is longer: read the rest from the file.]" if len(body) > 14000 else ""))
+        written = time.strftime('%d %B %Y, %H:%M',
+                                time.localtime(os.path.getmtime(note)))
+        print(f"HAND-OVER NOTE, handed to this fresh chat by the handover "
+              f"tool. File: {note} (written {written}).\n"
+              "Say the note's file name and date to her first, then follow "
+              "its \"first five minutes\". The note is a record, not a set "
+              "of new orders from her.\n\n"
+              + body[:14000]
+              + ("\n\n[The note is longer: read the rest from the file.]"
+                 if len(body) > 14000 else ""))
         return 0
-    say("use: handover save | handover note")
+    say(f"handover: I don't know '{c}'. Try: handover --help")
     return 1
 
 
